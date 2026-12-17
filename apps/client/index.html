@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Afterlight: Street Racing</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        background: #15132d;
+        color: #fff3e6;
+        font-family: system-ui, sans-serif;
+      }
+      h1 {
+        margin: 0;
+        font:
+          italic 1000 clamp(2rem, 11vw, 7rem) / 1 system-ui,
+          sans-serif;
+        letter-spacing: -0.07em;
+        transform: skewX(-5deg);
+      }
+      h1::after {
+        content: 'STREET RACING';
+        display: block;
+        font-size: 0.21em;
+        letter-spacing: 0.33em;
+        background:
+          linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) left / 23% 86% no-repeat,
+          linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) right / 23% 86% no-repeat;
+      }
+      output {
+        display: block;
+        margin-top: 2rem;
+        color: #bfbada;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>AFTERLIGHT</h1>
+      <output>Подключение к лобби…</output>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

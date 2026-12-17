@@ -1,0 +1,12 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { PhysicsSettings } from '@game/content';
+
+export async function createWorld({ gravity, tickRate }: PhysicsSettings) {
+  if (!Number.isFinite(tickRate) || tickRate <= 0) {
+    throw new RangeError('tickRate must be finite and positive');
+  }
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: gravity, z: 0 });
+  world.timestep = 1 / tickRate;
+  return world;
+}
