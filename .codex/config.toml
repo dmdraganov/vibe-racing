@@ -1,0 +1,7 @@
+[mcp_servers.sculta]
+command = "npx"
+args = ["--no-install", "sculta-mcp"]
+
+[mcp_servers.hullyeah]
+command = "npx"
+args = ["--no-install", "hullyeah-mcp"]
