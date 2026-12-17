@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 test.use({
   viewport: { width: 900, height: 560 },
@@ -9,6 +9,11 @@ test.use({
 
 async function enterRoom(page: Page, name: string, code?: string) {
   await page.goto('/');
+  return joinRoom(page, name, code);
+}
+
+async function joinRoom(page: Page, name: string, code?: string) {
+  await page.bringToFront();
   await page.getByLabel('Имя игрока').fill(name);
   if (code) await page.getByLabel('Код комнаты').fill(code);
   await page
@@ -19,8 +24,31 @@ async function enterRoom(page: Page, name: string, code?: string) {
     .click();
   await expect(
     page.getByRole('complementary', { name: 'Игровая комната' })
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   return (await page.locator('#room-code').textContent())!;
+}
+
+async function delayRoomTraffic(page: Page) {
+  const sockets = new Map<string, WebSocketRoute>();
+  const delayMs = 80;
+  await page.routeWebSocket(
+    (url) =>
+      url.pathname.startsWith('/game/') && url.searchParams.has('sessionId'),
+    (browser) => {
+      const server = browser.connectToServer();
+      const roomId = new URL(browser.url()).pathname.split('/').at(-1)!;
+      sockets.set(roomId, server);
+      browser.onMessage((data) => setTimeout(() => server.send(data), delayMs));
+      server.onMessage((data) => setTimeout(() => browser.send(data), delayMs));
+    }
+  );
+  return async (roomId: string) => {
+    const socket = sockets.get(roomId);
+    expect(socket, 'The race room WebSocket must be routed').toBeDefined();
+    sockets.delete(roomId);
+    // Close the real connection without sending a Colyseus leave message.
+    await socket!.close();
+  };
 }
 
 test('двое входят по коду, видят движение и получают одинаковые результаты двух кругов', async ({
@@ -57,6 +85,26 @@ test('двое входят по коду, видят движение и пол
     .poll(() => label.evaluate((node) => node.style.top))
     .not.toBe(oldTop);
   await guest.keyboard.up('ArrowUp');
+  await guest.keyboard.press('r');
+  await expect(guest.locator('#drive-speed')).toHaveText('0');
+
+  const map = page.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
+  await expect(map).toBeVisible();
+  await expect
+    .poll(() =>
+      map.evaluate((element: HTMLCanvasElement) => {
+        const { width, height } = element;
+        const { data } = element.getContext('2d')!.getImageData(0, 0, width, height);
+        for (let index = 0; index < data.length; index += 4) {
+          const red = data[index]!;
+          const green = data[index + 1]!;
+          const blue = data[index + 2]!;
+          if (blue > 170 && green - red > 50 && blue - green > 20) return true;
+        }
+        return false;
+      })
+    )
+    .toBe(true);
 
   const testClock = (operation: string) =>
     request.post(`/game/__e2e/${code}/${operation}`);
@@ -158,4 +206,130 @@ test('частичный старт, поздний вход, лимит ком�
   await racer.keyboard.press('Escape');
   await racer.getByRole('button', { name: 'Отказаться от заезда' }).click();
   await expect(racer.locator('#race-hud')).toBeHidden();
+});
+
+test('задержка сети, повторные входы и три заезда в одной комнате', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  async function preparePlayer(page: Page, name: string) {
+    return {
+      page,
+      name,
+      drop: await delayRoomTraffic(page),
+      roster: page.getByRole('list', { name: 'Игроки' }),
+      start: page.getByRole('button', { name: 'Начать заезд' }),
+      hud: page.locator('#race-hud'),
+      message: page.locator('#race-message'),
+      results: page.getByRole('dialog', { name: 'Результаты заезда' }),
+    };
+  }
+  const ada = await preparePlayer(page, 'Ада');
+  const boris = await preparePlayer(await context.newPage(), 'Борис');
+  const vera = await preparePlayer(await context.newPage(), 'Вера');
+  const gleb = await preparePlayer(await context.newPage(), 'Глеб');
+  const code = await enterRoom(ada.page, ada.name);
+  for (const guest of [boris, vera, gleb])
+    await enterRoom(guest.page, guest.name, code);
+
+  const clock = async (operation: string) => {
+    const response = await request.post(`/game/__e2e/${code}/${operation}`);
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+
+  async function rejoin(driver: typeof ada, host: typeof ada, count: number) {
+    await driver.drop(code);
+    await expect(driver.page.locator('#online-status')).toHaveText(
+      'Связь с комнатой потеряна. Войдите заново по коду.'
+    );
+    await expect(host.roster.getByRole('listitem')).toHaveCount(count - 1);
+    await expect(host.roster).toContainText(`${host.name} · хост`);
+    await expect(host.roster).not.toContainText(driver.name);
+    expect(await joinRoom(driver.page, driver.name, code)).toBe(code);
+    await expect(host.roster.getByRole('listitem')).toHaveCount(count);
+    await expect(driver.roster).toContainText(`${host.name} · хост`);
+    await expect(driver.hud).toBeHidden();
+    await expect(driver.start).toBeHidden();
+  }
+
+  // Exercise actual keyboard input and the remote car before accelerating server time.
+  const tag = ada.page.locator('#online-nametags').getByText(boris.name);
+  await expect(tag).toBeVisible();
+  const initialTop = await tag.evaluate((node) => node.style.top);
+  await boris.page.bringToFront();
+  await boris.page.keyboard.down('ArrowUp');
+  await expect
+    .poll(() => tag.evaluate((node) => node.style.top))
+    .not.toBe(initialTop);
+  await boris.page.keyboard.up('ArrowUp');
+  await boris.page.keyboard.press('r');
+
+  await clock('hold');
+  for (const [host, nextHost, ...rest] of [
+    [ada, boris, vera, gleb],
+    [boris, vera, gleb],
+    [vera, gleb],
+  ] as const) {
+    const field = [host, nextHost, ...rest];
+    const finishers = [nextHost, ...rest];
+    await test.step(`Заезд на ${field.length} игроков`, async () => {
+      await expect(host.roster.getByRole('listitem')).toHaveCount(field.length);
+      await expect(host.roster).toContainText(`${host.name} · хост`);
+      await host.start.click();
+      for (const driver of field) await expect(driver.message).toHaveText('3');
+
+      if (field.length === 2) {
+        // The last two must be able to start again after a cancelled countdown.
+        await rejoin(host, nextHost, field.length);
+        await expect(nextHost.hud).toBeHidden();
+        await nextHost.start.click();
+        for (const driver of field)
+          await expect(driver.message).toHaveText('3');
+        finishers.push(host);
+      }
+
+      for (const driver of finishers)
+        await driver.page.getByRole('button', { name: 'Меню' }).click();
+      await host.page.bringToFront();
+      await clock('start');
+      for (const driver of field)
+        await expect(driver.message).toHaveText('Старт!');
+      if (field.length > 2) {
+        await host.page.keyboard.press('r');
+        await expect(host.page.locator('#race-penalty')).toHaveText('+3.000 с');
+        await rejoin(host, nextHost, field.length);
+      }
+
+      await clock('replay');
+      const table = nextHost.results.locator('tbody tr');
+      await expect(table).toHaveCount(field.length);
+      for (const driver of finishers) {
+        await expect(driver.results).toBeVisible();
+        await expect(table.filter({ hasText: driver.name })).toContainText(
+          '2/2'
+        );
+        await expect(table.filter({ hasText: driver.name })).not.toContainText(
+          'DNF'
+        );
+        expect(
+          await driver.results.locator('tbody tr').allTextContents()
+        ).toEqual(await table.allTextContents());
+      }
+      if (field.length > 2) {
+        const dnf = table.filter({ hasText: host.name });
+        await expect(dnf.locator('td').first()).toHaveText('DNF');
+        await expect(dnf).toContainText('+00:03.000');
+        await expect(host.results).toBeHidden();
+        await host.page.getByRole('button', { name: 'Меню' }).click();
+        await host.page.getByRole('button', { name: 'Главное меню' }).click();
+      }
+      for (const driver of finishers)
+        await driver.results
+          .getByRole('button', { name: 'Продолжить езду' })
+          .click();
+      await expect(nextHost.start).toBeVisible();
+    });
+  }
 });

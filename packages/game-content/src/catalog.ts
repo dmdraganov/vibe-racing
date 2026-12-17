@@ -1,6 +1,7 @@
 import { circuit } from './modes/circuit.ts';
 import { sprint } from './modes/sprint.ts';
 import { asphalt } from './surfaces/asphalt.ts';
+import { afterlightBay } from './tracks/afterlight-bay.ts';
 import { gravel } from './surfaces/gravel.ts';
 import { bayCircuit } from './tracks/bay-circuit.ts';
 import { desert } from './tracks/desert/track.ts';
@@ -15,6 +16,7 @@ export const content = {
   tracks: { desert, forest },
   circuits: { 'bay-circuit': bayCircuit },
   drivingAreas: { 'practice-yard': practiceYard },
+  worlds: { 'afterlight-bay': afterlightBay },
   modes: { circuit, sprint },
   surfaces: { asphalt, gravel },
 } as const;

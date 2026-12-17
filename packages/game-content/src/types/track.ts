@@ -30,6 +30,42 @@ export interface DrivingAreaConfig {
   road: Position[];
   roadWidth: number;
   barriers: TrackCollider[];
+  roadGraph?: RoadGraph;
+}
+
+export type DistrictId =
+  'coast' | 'center' | 'port' | 'outskirts' | 'mountains';
+
+export interface RoadSection {
+  id: string;
+  from: string;
+  to: string;
+  centerline: Position[];
+  width: number;
+  surface: string;
+  district: DistrictId;
+}
+
+export interface RoadGraph {
+  nodes: Record<string, Position>;
+  sections: RoadSection[];
+}
+
+export interface RoadWorldConfig {
+  id: string;
+  name: string;
+  halfSize: number;
+  circuit: { id: string; distance: number; district: DistrictId }[];
+  link: {
+    from: string;
+    to: string;
+    points: {
+      x: number;
+      z: number;
+      radius: number;
+      node?: { id: string; district: DistrictId };
+    }[];
+  };
 }
 
 export interface CircuitConfig {

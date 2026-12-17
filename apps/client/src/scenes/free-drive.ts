@@ -1,9 +1,10 @@
 import { content, settings } from '@game/content';
-import { buildCircuit, createCircuitRace, createFreeDrive } from '@game/core';
+import { buildRoadWorld, createCircuitRace, createFreeDrive } from '@game/core';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import { createRaceHud } from '../ui/hud/race-hud.ts';
+import { createMinimap } from '../ui/hud/minimap.ts';
 
 export async function showFreeDrive(
   screen: HTMLElement,
@@ -11,14 +12,15 @@ export async function showFreeDrive(
   onExit: () => void
 ) {
   const track = content.circuits['bay-circuit'];
-  const circuit = mode === 'time-trial' ? buildCircuit(track) : undefined;
-  const race =
-    circuit &&
-    createCircuitRace(circuit, settings.race, settings.physics.tickRate);
-  const practice = content.drivingAreas['practice-yard'];
-  const area = circuit?.area ?? practice;
+  const circuit = buildRoadWorld(content.worlds['afterlight-bay'], track);
+  const race = createCircuitRace(
+    circuit,
+    settings.race,
+    settings.physics.tickRate
+  );
+  const { area } = circuit;
   const vehicle = content.vehicles.mx5;
-  const canvas = screen.querySelector('canvas')!;
+  const canvas = screen.querySelector<HTMLCanvasElement>('#drive-canvas')!;
   const speed = screen.querySelector<HTMLElement>('#drive-speed')!;
   const nitro = screen.querySelector('meter')!;
   const pauseMenu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
@@ -28,24 +30,31 @@ export async function showFreeDrive(
   const abandonButton =
     screen.querySelector<HTMLButtonElement>('#abandon-race')!;
   screen.querySelector('#drive-location')!.textContent = area.name;
-  canvas.setAttribute('aria-label', area.name);
-  const hud = circuit && createRaceHud(screen, circuit, vehicle.name);
+  canvas.setAttribute(
+    'aria-label',
+    mode === 'time-trial' ? track.name : area.name
+  );
+  const hud = createRaceHud(screen, circuit, vehicle.name);
   const sim = await createFreeDrive(
     settings.physics,
     area,
     vehicle.physics,
     settings.nitro,
-    content.surfaces[circuit ? track.surface : practice.surface].grip
+    content.surfaces[track.surface].grip
   );
   const render = (() => {
     try {
-      return createDrivingScene(canvas, area, vehicle.physics, circuit);
+      return createDrivingScene(canvas, circuit, vehicle.physics);
     } catch (error) {
       sim.dispose();
       throw error;
     }
   })();
   const { engine, scene, car } = render;
+  const map = createMinimap(
+    screen.querySelector<HTMLCanvasElement>('#minimap')!,
+    circuit
+  );
   const camera = createChaseCamera(
     scene,
     sim.castBarrierRay,
@@ -66,7 +75,7 @@ export async function showFreeDrive(
   }
 
   const keyboard = bindDrivingKeyboard(() => {
-    if (!race || race.phase === 'free-drive') {
+    if (race.phase === 'free-drive') {
       syncPose(sim.reset());
       return;
     }
@@ -76,7 +85,7 @@ export async function showFreeDrive(
 
   function startRace() {
     if (paused) return;
-    const gridPose = race?.start(current);
+    const gridPose = race.start(current);
     if (!gridPose) return;
     keyboard.setEnabled(true);
     syncPose(sim.place(gridPose, true));
@@ -84,7 +93,6 @@ export async function showFreeDrive(
   }
 
   function continueDriving() {
-    if (!race) return;
     syncPose(sim.place(race.leave()));
     results.close();
     setPaused(false);
@@ -93,12 +101,12 @@ export async function showFreeDrive(
   }
 
   function setPaused(value: boolean) {
-    if (paused === value || race?.phase === 'results') return;
+    if (paused === value || race.phase === 'results') return;
     paused = value;
     keyboard.setEnabled(!paused);
     if (paused) {
       abandonButton.hidden =
-        race?.phase !== 'racing' && race?.phase !== 'countdown';
+        race.phase !== 'racing' && race.phase !== 'countdown';
       pauseMenu.showModal();
     } else {
       pauseMenu.close();
@@ -108,14 +116,14 @@ export async function showFreeDrive(
 
   function frame() {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
-    if (!paused && race?.phase !== 'results') {
+    if (!paused && race.phase !== 'results') {
       accrued += dt;
       while (accrued >= tick) {
         previous = current;
-        if (race?.phase !== 'countdown') current = sim.step(keyboard.input);
-        race?.step(previous, current);
+        if (race.phase !== 'countdown') current = sim.step(keyboard.input);
+        race.step(previous, current);
         accrued -= tick;
-        if (race?.getState().phase === 'results') {
+        if (race.getState().phase === 'results') {
           accrued = 0;
           break;
         }
@@ -131,20 +139,19 @@ export async function showFreeDrive(
     car.position.set(pose.x, 0, pose.z);
     car.rotation.y = pose.yaw;
     camera.update(pose, dt, snap);
+    map.draw(pose);
     snap = false;
 
     const kmh = Math.round(current.speed * 3.6).toString();
     if (speed.textContent !== kmh) speed.textContent = kmh;
     nitro.value = current.nitro;
     nitro.classList.toggle('active', current.nitroActive);
-    const state = race?.getState();
-    if (race && state) {
-      hud?.update(state, pose, race.canStart(current));
-      render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
-      if (state.phase === 'results' && !results.open) {
-        keyboard.setEnabled(false);
-        hud?.showResults(state.result);
-      }
+    const state = race.getState();
+    hud.update(state, pose, race.canStart(current));
+    render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
+    if (state.phase === 'results' && !results.open) {
+      keyboard.setEnabled(false);
+      hud.showResults(state.result);
     }
     scene.render();
   }
@@ -165,6 +172,7 @@ export async function showFreeDrive(
       screen.querySelector<HTMLElement>(`#${id}`)!.hidden = true;
     }
     resize.disconnect();
+    map.dispose();
     engine.dispose();
     sim.dispose();
     onExit();
@@ -237,7 +245,7 @@ export async function showFreeDrive(
     .querySelector('#exit-results')!
     .addEventListener('click', exit, { signal });
   nitro.max = settings.nitro.capacity;
-  startRace();
+  if (mode === 'time-trial') startRace();
   if (document.hidden || !document.hasFocus()) {
     setPaused(true);
   } else {

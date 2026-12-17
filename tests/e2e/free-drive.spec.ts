@@ -16,10 +16,15 @@ test('свободная езда запускается без лобби и п
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Лобби недоступно');
   await page.getByRole('button', { name: 'Свободная езда' }).click();
-  const canvas = page.locator('canvas');
+  const canvas = page.locator('#drive-canvas');
   await expect(canvas).toBeFocused();
   await expect(
-    page.getByRole('heading', { name: 'Портовый полигон' })
+    page.getByRole('heading', { name: 'Afterlight Bay' })
+  ).toBeVisible();
+  const map = page.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
+  await expect(map).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Начать заезд' })
   ).toBeVisible();
   const speed = page.locator('#drive-speed');
   const nitro = page.locator('meter');
@@ -43,11 +48,22 @@ test('свободная езда запускается без лобби и п
   await page.keyboard.press('r');
   await expect(speed).toHaveText('0');
   await expect(canvas).toBeFocused();
-
-  await page.getByRole('button', { name: 'Пауза' }).click();
+  await page.setViewportSize({ width: 650, height: 480 });
+  const [mapBounds, speedBounds] = await Promise.all([
+    map.boundingBox(),
+    speed.boundingBox(),
+  ]);
+  expect(mapBounds!.x + mapBounds!.width).toBeLessThan(speedBounds!.x);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Главное меню' }).click();
+
   await expect(
     page.getByRole('button', { name: 'Свободная езда' })
   ).toBeFocused();
   await expect(canvas).toBeHidden();
+  await expect(map).toBeHidden();
+  await page.getByRole('button', { name: 'Свободная езда' }).click();
+  await expect(map).toBeVisible();
+  await page.keyboard.press('e');
+  await expect(page.locator('#race-message')).toHaveText('3');
 });

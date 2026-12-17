@@ -7,7 +7,7 @@ export interface PhysicsSettings {
 }
 
 export const settings = {
-  contentVersion: 4,
+  contentVersion: 5,
   maxPlayers: 4,
   physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,
   race: {

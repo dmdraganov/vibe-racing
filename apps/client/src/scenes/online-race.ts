@@ -1,6 +1,6 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { content, settings } from '@game/content';
-import { buildCircuit, createFreeDrive, type RaceState } from '@game/core';
+import { buildRoadWorld, createFreeDrive, type RaceState } from '@game/core';
 import { raceMessages, type RaceRoomSnapshot } from '@game/protocol';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
@@ -11,6 +11,7 @@ import {
 } from '../network/prediction.ts';
 import type { RaceConnection } from '../network/race.ts';
 import { createRaceHud, formatTime } from '../ui/hud/race-hud.ts';
+import { createMinimap } from '../ui/hud/minimap.ts';
 
 const config = content.circuits['bay-circuit'];
 const tickRate = settings.physics.tickRate;
@@ -20,7 +21,7 @@ export async function showOnlineRace(
   room: RaceConnection,
   onExit: (message?: string) => void
 ) {
-  const circuit = buildCircuit(config);
+  const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
   const vehicle = content.vehicles.mx5;
   const drive = await createFreeDrive(
     settings.physics,
@@ -35,15 +36,14 @@ export async function showOnlineRace(
     return;
   }
   const find = (id: string) => screen.querySelector<HTMLElement>(`#${id}`)!;
-  const canvas = screen.querySelector('canvas')!;
+  const canvas = screen.querySelector<HTMLCanvasElement>('#drive-canvas')!;
   const localId = room.sessionId;
   const render = (() => {
     try {
       return createDrivingScene(
         canvas,
-        circuit.area,
-        vehicle.physics,
         circuit,
+        vehicle.physics,
         room.state.players?.get(localId)?.color
       );
     } catch (error) {
@@ -61,6 +61,10 @@ export async function showOnlineRace(
     room.send(raceMessages.input, packet)
   );
   const hud = createRaceHud(screen, circuit, vehicle.name);
+  const map = createMinimap(
+    screen.querySelector<HTMLCanvasElement>('#minimap')!,
+    circuit
+  );
   const panel = find('online-room');
   const labels = find('online-nametags');
   const position = find('online-position');
@@ -76,6 +80,7 @@ export async function showOnlineRace(
     string,
     {
       car: typeof car;
+      color: number;
       tag: HTMLSpanElement;
       path: ReturnType<typeof createRemoteInterpolation>;
     }
@@ -151,6 +156,7 @@ export async function showOnlineRace(
         rival = {
           tag,
           car: render.createCar(id, other.color),
+          color: other.color,
           path: createRemoteInterpolation(tickRate),
         };
         rivals.set(id, rival);
@@ -216,12 +222,15 @@ export async function showOnlineRace(
     car.position.set(pose.x, 0, pose.z);
     car.rotation.y = pose.yaw;
     camera.update(pose, dt, snap);
-    for (const { car: model, path } of rivals.values()) {
+    const markers = [];
+    for (const { car: model, path, color } of rivals.values()) {
       const other = path.sample(now);
       if (!other) continue;
       model.position.set(other.x, 0, other.z);
       model.rotation.y = other.yaw;
+      markers.push({ ...other, color });
     }
+    map.draw(pose, markers);
     const speed = String(Math.round(pose.speed * 3.6));
     if (find('drive-speed').textContent !== speed)
       find('drive-speed').textContent = speed;
@@ -298,6 +307,7 @@ export async function showOnlineRace(
     if (room.connection.isOpen) void room.leave();
     events.abort();
     resize.disconnect();
+    map.dispose();
     clearTimeout(copyTimer);
     results.close();
     menu.close();

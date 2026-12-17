@@ -5,6 +5,10 @@ export type { SurfaceConfig } from './types/surface.ts';
 export type {
   CircuitConfig,
   DrivingAreaConfig,
+  DistrictId,
+  RoadGraph,
+  RoadSection,
+  RoadWorldConfig,
   Position,
   RaceSettings,
   RoadPose,

@@ -10,6 +10,7 @@ export {
   type OnlineResult,
 } from './race/online-circuit.ts';
 export { createRoadRoute, offsetRoad } from './tracks/road.ts';
+export { buildRoadWorld, type RoadWorld } from './tracks/road-world.ts';
 export {
   createFreeDrive,
   type DriveSnapshot,

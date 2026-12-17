@@ -1,13 +1,13 @@
 import { content, settings } from '@game/content';
 import {
-  buildCircuit,
+  buildRoadWorld,
   createCircuitRace,
   createFreeDrive,
   type DrivingInput,
 } from '@game/core';
 
 const config = content.circuits['bay-circuit'];
-const circuit = buildCircuit(config);
+const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
 export const replayTicksPerFrame = 6;
 
 // Generate a keyboard replay with a geometric target ahead of the car.

@@ -1,7 +1,7 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Position } from '@game/content';
-import type { Circuit } from '@game/core';
+import type { RoadWorld } from '@game/core';
 
 type PlaceBox = (
   name: string,
@@ -14,7 +14,7 @@ type PlaceBox = (
 ) => void;
 
 export function addBayEnvironment(
-  circuit: Circuit,
+  circuit: RoadWorld,
   box: PlaceBox,
   material: (name: string, color: string, shine?: number) => StandardMaterial
 ) {
@@ -186,6 +186,83 @@ export function addBayEnvironment(
           -side * turn * 0.54
         );
       }
+    }
+  }
+
+  const land = material('dry land', '#77716f');
+  const ridge = material('mountain rock', '#706379');
+  const darkRidge = material('mountain shadows', '#524d65');
+  box('bay horizon', [0, -2.02, 0], [3000, 0.3, 3000], water);
+  box('eastern mainland', [985, -0.75, 140], [1030, 1.4, 2380], land);
+  box('northern mainland', [-200, -0.75, 1010], [1340, 1.4, 980], land);
+  box('western headland', [-1135, -0.75, -55], [730, 1.4, 2890], land);
+  box('southern mainland', [140, -0.75, -1040], [1820, 1.4, 500], land);
+
+  for (const [x, z, width, height, depth, yaw] of [
+    [-840, 1205, 245, 103, 210, 0.35],
+    [-510, 1220, 325, 128, 220, -0.24],
+    [-257, 1020, 197, 76, 254, 0.34],
+    [61, 1228, 193, 110, 231, 0.34],
+    [748, 1020, 167, 107, 125, -0.28],
+    [1120, 1000, 285, 88, 225, 0.35],
+  ] as const) {
+    box(
+      'ridge base',
+      [x, 0, z],
+      [width, height, depth],
+      darkRidge,
+      undefined,
+      yaw,
+      0.3
+    );
+    box(
+      'ridge top',
+      [x + width * 0.1, height * 0.3, z],
+      [width * 0.56, height, depth * 0.65],
+      ridge,
+      undefined,
+      yaw,
+      -0.28
+    );
+  }
+  box('observatory base', [912, 4, 1341], [34, 8, 26], quay);
+  box('observatory roof', [912, 11, 1341], [25, 7, 23], white, undefined, 0.3);
+  box(
+    'observatory telescope',
+    [911, 17, 1341],
+    [4, 16, 5],
+    metal,
+    undefined,
+    0,
+    0.45
+  );
+  box('lighthouse shaft', [-352, 12, 208], [5, 24, 5], white);
+  box('lighthouse band', [-352, 17, 208], [5.15, 5, 5.15], cargo[0]!);
+  box('lighthouse lantern', [-352, 25, 208], [6.8, 2.8, 6.8], amber);
+  box('lighthouse roof', [-352, 27, 208], [7.6, 1.3, 7.6], metal);
+  box('city landmark', [198, 29, 225], [24, 58, 24], walls[2]!);
+  box('city landmark cap', [198, 59, 225], [26, 2, 26], amber);
+  // The deck is a landmark, with clearance over the highway and columns outside it.
+  box('overpass deck', [753, 7.8, 108], [13, 1.3, 63], metal);
+  for (const z of [94, 122]) {
+    box('overpass column', [753, 3.8, z], [1.8, 7.6, 1.8], quay);
+  }
+  for (const [x, , z] of circuit.junctions) {
+    for (const side of [-1, 1]) {
+      box(
+        'junction sign post',
+        [x + 17, 1.5, z + side * 9],
+        [0.2, 3, 0.2],
+        metal
+      );
+      box(
+        'junction sign',
+        [x + 17, 2.9, z + side * 9],
+        [2.4, 0.8, 0.18],
+        amber,
+        undefined,
+        Math.PI / 2
+      );
     }
   }
 }

@@ -13,7 +13,7 @@ export interface RaceGate extends RoadPose {
   respawn: RoadPose;
 }
 
-function roundCorners(corners: CircuitConfig['corners']): Position[] {
+export function roundCorners(corners: CircuitConfig['corners']): Position[] {
   return corners.flatMap(({ x, z, radius }, index): Position[] => {
     if (radius === 0) return [[x, 0, z]];
     const previous = corners[(index + corners.length - 1) % corners.length]!;
@@ -39,24 +39,27 @@ function roundCorners(corners: CircuitConfig['corners']): Position[] {
   });
 }
 
-function buildBarriers(edge: Position[]): TrackCollider[] {
-  return edge.map(([x, , z], index) => {
-    const [nextX, , nextZ] = edge[(index + 1) % edge.length]!;
-    return {
-      position: [(x + nextX) / 2, 0.55, (z + nextZ) / 2],
-      halfExtents: [0.23, 0.55, Math.hypot(nextX - x, nextZ - z) / 2 + 0.06],
-      rotation: Math.atan2(nextX - x, nextZ - z),
-    };
-  });
+export function roadBarrier(
+  [x, , z]: Position,
+  [nextX, , nextZ]: Position
+): TrackCollider {
+  return {
+    position: [(x + nextX) / 2, 0.55, (z + nextZ) / 2],
+    halfExtents: [0.23, 0.55, Math.hypot(nextX - x, nextZ - z) / 2 + 0.06],
+    rotation: Math.atan2(nextX - x, nextZ - z),
+  };
 }
 
 export function buildCircuit(config: CircuitConfig) {
   const { id, name, surface, roadWidth, laps } = config;
   const road = roundCorners(config.corners);
   const route = createRoadRoute(road);
-  const barriers = [-1, 1].flatMap((side) =>
-    buildBarriers(offsetRoad(road, (side * roadWidth) / 2))
-  );
+  const barriers = [-1, 1].flatMap((side) => {
+    const edge = offsetRoad(road, (side * roadWidth) / 2);
+    return edge.map((point, index) =>
+      roadBarrier(point, edge[(index + 1) % edge.length]!)
+    );
+  });
   const spawnPoints = config.grid.map(({ behindLine, lateral }) =>
     route.at(-behindLine, lateral)
   );

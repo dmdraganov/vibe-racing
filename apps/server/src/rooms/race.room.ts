@@ -1,7 +1,7 @@
 import { ErrorCode, Room, ServerError, type Client } from '@colyseus/core';
 import { content, settings, type RoadPose } from '@game/content';
 import {
-  buildCircuit,
+  buildRoadWorld,
   createFreeDrive,
   createOnlineCircuit,
   idleDrivingInput,
@@ -24,7 +24,7 @@ import {
 } from '@game/protocol';
 
 const config = content.circuits['bay-circuit'];
-const circuit = buildCircuit(config);
+const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
 const tickRate = settings.physics.tickRate;
 const tickMs = 1000 / tickRate;
 const inputTimeoutTicks = Math.ceil(raceNetwork.inputTimeoutMs / tickMs);

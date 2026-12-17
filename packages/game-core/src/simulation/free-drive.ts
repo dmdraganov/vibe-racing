@@ -7,7 +7,10 @@ import type {
   VehicleHandling,
 } from '@game/content';
 import { createWorld } from '../physics/world.ts';
-import { nearestRoadPose } from '../tracks/nearest-road.ts';
+import {
+  nearestRoadPose,
+  nearestSafeRoadPose,
+} from '../tracks/nearest-road.ts';
 import {
   createDriver,
   type DriverState,
@@ -143,7 +146,16 @@ export async function createFreeDrive(
     },
     reset() {
       const { x, z } = body.translation();
-      place(nearestRoadPose(area.road, x, z) ?? area.spawn);
+      const pose = area.roadGraph
+        ? nearestSafeRoadPose(
+            area,
+            x,
+            z,
+            yaw,
+            Math.hypot(vehicle.width, vehicle.length) / 2 + 0.2
+          )
+        : nearestRoadPose(area.road, x, z);
+      place(pose ?? area.spawn);
       return getState();
     },
     castBarrierRay(origin: Point3, direction: Point3, distance: number) {

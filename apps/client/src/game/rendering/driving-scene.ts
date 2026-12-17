@@ -10,34 +10,30 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Scene } from '@babylonjs/core/scene.js';
-import type {
-  DrivingAreaConfig,
-  Position,
-  VehicleHandling,
-} from '@game/content';
+import type { Position, VehicleHandling } from '@game/content';
 import {
   createRoadRoute,
   offsetRoad,
-  type Circuit,
   type RaceGate,
+  type RoadWorld,
 } from '@game/core';
 import { addBayEnvironment } from './bay-environment.ts';
 
 export function createDrivingScene(
   canvas: HTMLCanvasElement,
-  area: DrivingAreaConfig,
+  world: RoadWorld,
   vehicle: VehicleHandling,
-  circuit?: Circuit,
   playerColor = 0
 ) {
+  const { area } = world;
   const engine = new Engine(canvas, true);
   const scene = new Scene(engine);
-  const horizon = circuit ? '#c9a8b7' : '#a6adcf';
+  const horizon = '#c9a8b7';
   scene.clearColor = Color4.FromHexString(horizon + 'ff');
   scene.fogMode = Scene.FOGMODE_LINEAR;
   scene.fogColor = Color3.FromHexString(horizon);
-  scene.fogStart = circuit ? 135 : 95;
-  scene.fogEnd = circuit ? 510 : 450;
+  scene.fogStart = 135;
+  scene.fogEnd = 510;
 
   const ambient = new HemisphericLight('sky', new Vector3(0, 1, 0), scene);
   ambient.intensity = 0.84;
@@ -86,13 +82,15 @@ export function createDrivingScene(
   const rail = material('barrier rail', '#c4cbd4');
   function strip(
     name: string,
+    road: Position[],
     from: number,
     to: number,
     y: number,
-    finish: StandardMaterial
+    finish: StandardMaterial,
+    closed = true
   ) {
-    const left = offsetRoad(area.road, from);
-    const right = offsetRoad(area.road, to);
+    const left = offsetRoad(road, from, closed);
+    const right = offsetRoad(road, to, closed);
     const positions: number[] = [];
     const normals: number[] = [];
     const indices: number[] = [];
@@ -100,6 +98,7 @@ export function createDrivingScene(
       const [rx, , rz] = right[index]!;
       positions.push(x, y, z, rx, y, rz);
       normals.push(0, 1, 0, 0, 1, 0);
+      if (!closed && index === left.length - 1) continue;
       const a = index * 2;
       const b = ((index + 1) % left.length) * 2;
       indices.push(a, a + 1, b, b, a + 1, b + 1);
@@ -116,26 +115,42 @@ export function createDrivingScene(
   }
 
   const halfWidth = area.roadWidth / 2;
-  const route = createRoadRoute(area.road);
-  strip('asphalt ribbon', -halfWidth, halfWidth, 0, asphalt);
-  for (const sign of [-1, 1]) {
-    const edge = sign * (halfWidth - 0.85);
-    strip('edge line', edge - 0.06, edge + 0.06, 0.01, stripe);
+  const { route, junctionStations, linkRoad } = world;
+  function edgeLine(road: Position[], side: number, closed: boolean) {
+    const edge = side * (halfWidth - 0.85);
+    strip('edge line', road, edge - 0.06, edge + 0.06, 0.01, stripe, closed);
   }
-  for (let distance = 6; distance < route.length - 4; distance += 10) {
-    const {
-      position: [x, , z],
-      rotation,
-    } = route.at(distance);
-    box(
-      'lane dash',
-      [x, 0.012, z],
-      [0.15, 0.014, 3.6],
-      paint,
-      undefined,
-      rotation
-    );
+  function laneDashes(axis: typeof route, openings: number[] = []) {
+    for (let distance = 6; distance < axis.length - 4; distance += 10) {
+      if (openings.some((at) => Math.abs(distance - at) < halfWidth + 2))
+        continue;
+      const {
+        position: [x, , z],
+        rotation,
+      } = axis.at(distance);
+      box(
+        'lane dash',
+        [x, 0.012, z],
+        [0.15, 0.014, 3.6],
+        paint,
+        undefined,
+        rotation
+      );
+    }
   }
+  strip('asphalt ribbon', area.road, -halfWidth, halfWidth, 0, asphalt);
+  edgeLine(area.road, 1, true);
+  let start = 0;
+  for (const station of junctionStations) {
+    edgeLine(route.slice(start, station - halfWidth), -1, false);
+    start = station + halfWidth;
+  }
+  edgeLine(route.slice(start, route.length), -1, false);
+  laneDashes(route, junctionStations);
+  strip('outer road', linkRoad, -halfWidth, halfWidth, 0, asphalt, false);
+  edgeLine(linkRoad, 1, false);
+  edgeLine(linkRoad, -1, false);
+  laneDashes(createRoadRoute(linkRoad, false));
 
   for (const {
     position: [x, y, z],
@@ -162,59 +177,27 @@ export function createDrivingScene(
 
   const gateMarker = new TransformNode('active checkpoint', scene);
   gateMarker.setEnabled(false);
-  if (circuit) {
-    addBayEnvironment(circuit, box, material);
-    const active = material('active gate', '#76ffed');
-    active.emissiveColor = Color3.FromHexString('#23c9b9');
-    const edge = halfWidth + 0.25;
-    for (const x of [-edge, edge]) {
-      box('gate pylon', [x, 2.25, 0], [0.43, 4.5, 0.48], active, gateMarker);
-      box(
-        'gate wing',
-        [x * 0.94, 4.46, 0],
-        [1.33, 0.28, 0.48],
-        active,
-        gateMarker
-      );
-    }
+  addBayEnvironment(world, box, material);
+  const active = material('active gate', '#76ffed');
+  active.emissiveColor = Color3.FromHexString('#23c9b9');
+  const edge = halfWidth + 0.25;
+  for (const x of [-edge, edge]) {
+    box('gate pylon', [x, 2.25, 0], [0.43, 4.5, 0.48], active, gateMarker);
     box(
-      'gate line',
-      [0, 0.028, 0],
-      [area.roadWidth - 1.1, 0.02, 0.3],
+      'gate wing',
+      [x * 0.94, 4.46, 0],
+      [1.33, 0.28, 0.48],
       active,
       gateMarker
     );
-  } else {
-    const concrete = material('concrete', '#707789');
-    const water = material('water', '#416c8a', 0.3);
-    const freight = [
-      material('steel blue', '#354c66'),
-      material('oxide', '#9d4b3b'),
-      material('weathered teal', '#3e6867'),
-    ];
-    box('water', [0, -1.65, 129], [900, 0.3, 900], water);
-    box('pier', [0, -0.52, 129], [114, 1, 332], concrete);
-    for (let row = 0; row < 7; row++) {
-      for (let lane = 0; lane < freight.length; lane++) {
-        const x = -30 + lane * 6;
-        const z = -9 + row * 42 + lane * 3;
-        box(
-          'container',
-          [x, 1.32, z],
-          [2.55, 2.64, 12.2],
-          freight[(row + lane) % freight.length]!
-        );
-        if ((row + lane) % 3 === 0) {
-          box(
-            'stacked container',
-            [x, 3.96, z],
-            [2.55, 2.64, 12.2],
-            freight[lane]!
-          );
-        }
-      }
-    }
   }
+  box(
+    'gate line',
+    [0, 0.028, 0],
+    [area.roadWidth - 1.1, 0.02, 0.3],
+    active,
+    gateMarker
+  );
 
   for (const batch of staticMeshes.values()) {
     const mesh =

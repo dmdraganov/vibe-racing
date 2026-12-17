@@ -47,13 +47,14 @@
         hidden
       >
         <canvas
+          id="drive-canvas"
           tabindex="0"
           aria-label="Игровая сцена"
           aria-describedby="drive-controls"
         ></canvas>
         <header class="drive-header">
           <div class="location">
-            <h2 id="drive-location">Портовый полигон</h2>
+            <h2 id="drive-location">Afterlight Bay</h2>
             <p>Mazda MX-5 NA</p>
           </div>
           <section
@@ -94,6 +95,12 @@
           Начать заезд <kbd>E</kbd>
         </button>
         <div class="drive-footer">
+          <canvas
+            id="minimap"
+            role="img"
+            aria-label="Мини-карта Afterlight Bay"
+            hidden
+          ></canvas>
           <div class="telemetry">
             <div class="speed">
               <span id="drive-speed">0</span> <span>км/ч</span>
