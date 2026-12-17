@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "sculta": {
+        "type": "local",
+        "command": ["npx", "-y", "-p", "sculta-3d", "sculta-mcp"]
+      },
+      "hullyeah": {
+        "type": "local",
+        "command": ["npx", "-y", "-p", "hullyeah-3d", "hullyeah-3d-mcp"]
+      }
+    }
+  }
+}
