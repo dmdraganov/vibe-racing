@@ -1,14 +1,29 @@
 import { defineConfig } from '@playwright/test';
 
+const clientPort = process.env.E2E_CLIENT_PORT ?? '5174';
+const serverPort = process.env.E2E_SERVER_PORT ?? '2568';
+const offline = process.env.E2E_OFFLINE === '1';
+
 export default defineConfig({
   testDir: './tests/e2e',
-  use: { baseURL: 'http://127.0.0.1:5174' },
+  ...(offline && {
+    testIgnore: ['**/lobby.spec.ts', '**/online-race.spec.ts'],
+  }),
+  use: { baseURL: `http://127.0.0.1:${clientPort}` },
   webServer: [
-    { command: 'npm run dev -w @game/server', port: 2568, env: { PORT: '2568' } },
+    ...(!offline
+      ? [
+          {
+            command: 'node tests/e2e/online-server.ts',
+            port: Number(serverPort),
+            env: { PORT: serverPort },
+          },
+        ]
+      : []),
     {
-      command: 'npm run dev -w @game/client -- --host 127.0.0.1 --port 5174 --strictPort',
-      port: 5174,
-      env: { PORT: '2568' },
+      command: `npm run dev -w @game/client -- --host 127.0.0.1 --port ${Number(clientPort)} --strictPort --bypass-lock`,
+      port: Number(clientPort),
+      env: { PORT: serverPort },
     },
   ],
 });

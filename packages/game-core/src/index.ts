@@ -1,1 +1,19 @@
 export { createWorld } from './physics/world.ts';
+export {
+  createCircuitRace,
+  type RaceResult,
+  type RaceState,
+} from './race/circuit-race.ts';
+export { buildCircuit, type Circuit, type RaceGate } from './tracks/circuit.ts';
+export {
+  createOnlineCircuit,
+  type OnlineResult,
+} from './race/online-circuit.ts';
+export { createRoadRoute, offsetRoad } from './tracks/road.ts';
+export {
+  createFreeDrive,
+  type DriveSnapshot,
+  type DriveState,
+  type FreeDrive,
+} from './simulation/free-drive.ts';
+export { type DrivingInput, idleDrivingInput } from './vehicles/driver.ts';

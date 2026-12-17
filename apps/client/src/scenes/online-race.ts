@@ -1,0 +1,447 @@
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { content, settings } from '@game/content';
+import { buildCircuit, createFreeDrive, type RaceState } from '@game/core';
+import { raceMessages, type RaceRoomSnapshot } from '@game/protocol';
+import { createChaseCamera } from '../game/camera/chase-camera.ts';
+import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
+import { createDrivingScene } from '../game/rendering/driving-scene.ts';
+import {
+  createPrediction,
+  createRemoteInterpolation,
+} from '../network/prediction.ts';
+import type { RaceConnection } from '../network/race.ts';
+import { createRaceHud, formatTime } from '../ui/hud/race-hud.ts';
+
+const config = content.circuits['bay-circuit'];
+const tickRate = settings.physics.tickRate;
+
+export async function showOnlineRace(
+  screen: HTMLElement,
+  room: RaceConnection,
+  onExit: (message?: string) => void
+) {
+  const circuit = buildCircuit(config);
+  const vehicle = content.vehicles.mx5;
+  const drive = await createFreeDrive(
+    settings.physics,
+    circuit.area,
+    vehicle.physics,
+    settings.nitro,
+    content.surfaces[config.surface].grip
+  );
+  if (!room.connection.isOpen) {
+    drive.dispose();
+    onExit('Связь с комнатой потеряна. Войдите заново по коду.');
+    return;
+  }
+  const find = (id: string) => screen.querySelector<HTMLElement>(`#${id}`)!;
+  const canvas = screen.querySelector('canvas')!;
+  const localId = room.sessionId;
+  const render = (() => {
+    try {
+      return createDrivingScene(
+        canvas,
+        circuit.area,
+        vehicle.physics,
+        circuit,
+        room.state.players?.get(localId)?.color
+      );
+    } catch (error) {
+      drive.dispose();
+      throw error;
+    }
+  })();
+  const { engine, scene, car } = render;
+  const camera = createChaseCamera(
+    scene,
+    drive.castBarrierRay,
+    vehicle.physics.topSpeed
+  );
+  const prediction = createPrediction(drive, (packet) =>
+    room.send(raceMessages.input, packet)
+  );
+  const hud = createRaceHud(screen, circuit, vehicle.name);
+  const panel = find('online-room');
+  const labels = find('online-nametags');
+  const position = find('online-position');
+  const place = position.querySelector('b')!;
+  const results = screen.querySelector<HTMLDialogElement>('#online-results')!;
+  const menu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
+  const abandon = find('abandon-race');
+  const nitro = screen.querySelector('meter')!;
+  const events = new AbortController();
+  const { signal } = events;
+  const resize = new ResizeObserver(() => engine.resize());
+  const rivals = new Map<
+    string,
+    {
+      car: typeof car;
+      tag: HTMLSpanElement;
+      path: ReturnType<typeof createRemoteInterpolation>;
+    }
+  >();
+  const identity = Matrix.Identity();
+  const anchor = Vector3.Zero();
+  let accrued = 0;
+  let connected = true;
+  let keyboardEnabled = false;
+  let focused = document.hasFocus() && !document.hidden;
+  let roster = '';
+  let shownRace = 0;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function local() {
+    return room.state.players?.get(localId);
+  }
+  function canDrive() {
+    const status = local()?.status;
+    return status === 'free-drive' || status === 'racing';
+  }
+  const keyboard = bindDrivingKeyboard(
+    () => room.send(raceMessages.reset),
+    signal
+  );
+
+  function syncKeyboard() {
+    const enabled = focused && canDrive() && !menu.open && !results.open;
+    if (enabled === keyboardEnabled) return;
+    keyboardEnabled = enabled;
+    keyboard.setEnabled(enabled);
+    if (!enabled && canDrive()) prediction.neutral();
+  }
+
+  function showResults(state: RaceRoomSnapshot) {
+    if (!state.results.length || shownRace === state.raceId) return;
+    shownRace = state.raceId;
+    const rows = [...state.results].map((result) => {
+      const row = document.createElement('tr');
+      const values = [
+        result.place ? String(result.place) : 'DNF',
+        result.name,
+        vehicle.name,
+        `${result.completedLaps}/${circuit.laps}`,
+        formatTime(result.elapsedSeconds),
+        `+${formatTime(result.penaltySeconds)}`,
+        result.place ? formatTime(result.totalSeconds) : '—',
+      ];
+      for (const value of values) row.insertCell().textContent = value;
+      return row;
+    });
+    results.querySelector('tbody')!.replaceChildren(...rows);
+    menu.close();
+    results.showModal();
+  }
+
+  function snapshot(state: RaceRoomSnapshot) {
+    const now = performance.now();
+    const player = state.players.get(localId);
+    if (!player) return;
+    prediction.reconcile(player);
+    const names: string[] = [];
+    for (const [id, other] of state.players) {
+      const host = id === state.hostId ? ' · хост' : '';
+      names.push(other.name + host + (id === localId ? ' · вы' : ''));
+      if (id === localId) continue;
+      let rival = rivals.get(id);
+      if (!rival) {
+        const tag = document.createElement('span');
+        tag.textContent = other.name;
+        tag.hidden = true;
+        labels.append(tag);
+        rival = {
+          tag,
+          car: render.createCar(id, other.color),
+          path: createRemoteInterpolation(tickRate),
+        };
+        rivals.set(id, rival);
+      }
+      rival.path.push(state.tick, other.revision, other.car, now);
+    }
+    for (const [id, rival] of rivals) {
+      if (state.players.has(id)) continue;
+      rival.car.dispose();
+      rival.tag.remove();
+      rivals.delete(id);
+    }
+    const nextRoster = JSON.stringify(names);
+    if (nextRoster !== roster) {
+      roster = nextRoster;
+      find('room-players').replaceChildren(
+        ...names.map((name) => {
+          const li = document.createElement('li');
+          li.textContent = name;
+          return li;
+        })
+      );
+    }
+    if (player.status === 'results') showResults(state);
+    syncKeyboard();
+  }
+
+  function displayState(): RaceState {
+    const player = local();
+    if (player?.status === 'countdown') {
+      return {
+        phase: 'countdown',
+        secondsRemaining: room.state.remainingSeconds,
+      };
+    }
+    if (player?.status === 'racing') {
+      return {
+        phase: 'racing',
+        lap: player.lap,
+        passedGates: player.passedGates,
+        nextGate: circuit.gates[player.passedGates]!,
+        elapsedSeconds: room.state.elapsedSeconds,
+        penaltySeconds: player.penaltySeconds,
+        wrongWay: player.wrongWay,
+      };
+    }
+    return { phase: 'free-drive' };
+  }
+
+  function frame() {
+    const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
+    if (keyboardEnabled) {
+      accrued += dt;
+      while (accrued >= 1 / tickRate) {
+        prediction.step(keyboard.input);
+        accrued -= 1 / tickRate;
+      }
+    } else {
+      accrued = 0;
+    }
+    const now = performance.now();
+    const { pose, snap } = prediction.sample(dt);
+    car.position.set(pose.x, 0, pose.z);
+    car.rotation.y = pose.yaw;
+    camera.update(pose, dt, snap);
+    for (const { car: model, path } of rivals.values()) {
+      const other = path.sample(now);
+      if (!other) continue;
+      model.position.set(other.x, 0, other.z);
+      model.rotation.y = other.yaw;
+    }
+    const speed = String(Math.round(pose.speed * 3.6));
+    if (find('drive-speed').textContent !== speed)
+      find('drive-speed').textContent = speed;
+    nitro.value = pose.nitro;
+    nitro.classList.toggle('active', pose.nitroActive);
+    const state = displayState();
+    const ready = room.state.canStart && localId === room.state.hostId;
+    hud.update(state, pose, ready && !menu.open);
+    render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
+    const rank = local()?.position ?? 0;
+    position.hidden = state.phase !== 'racing' || !rank;
+    const rankText = `${rank}/${room.state.racerCount}`;
+    if (place.textContent !== rankText) place.textContent = rankText;
+    let message = '';
+    if (local()?.status === 'waiting') {
+      message = `Финиш · ожидание остальных ${Math.ceil(room.state.remainingSeconds)} с`;
+    } else if (state.phase === 'racing') {
+      message = `До конца заезда ${Math.ceil(room.state.remainingSeconds)} с`;
+    } else if (room.state.phase === 'free-drive' && !ready) {
+      message =
+        localId === room.state.hostId
+          ? 'Соберите хотя бы двух игроков у арки.'
+          : 'Встретьтесь у арки. Хост запустит заезд.';
+    } else if (
+      room.state.phase === 'results' &&
+      local()?.status === 'free-drive'
+    ) {
+      message = 'Участники смотрят результаты.';
+    }
+    const roomMessage = find('room-message');
+    if (roomMessage.textContent !== message) roomMessage.textContent = message;
+    scene.render();
+
+    const projection = scene.getTransformMatrix();
+    const viewport = scene.activeCamera!.viewport.toGlobal(
+      canvas.clientWidth,
+      canvas.clientHeight
+    );
+    for (const { car: model, tag } of rivals.values()) {
+      anchor.set(model.position.x, 1.65, model.position.z);
+      const point = Vector3.Project(anchor, identity, projection, viewport);
+      tag.hidden =
+        point.z < 0 ||
+        point.z > 1 ||
+        point.x < 0 ||
+        point.x > canvas.clientWidth ||
+        point.y < 0 ||
+        point.y > canvas.clientHeight;
+      if (!tag.hidden) {
+        tag.style.left = `${Math.round(point.x)}px`;
+        tag.style.top = `${Math.round(point.y)}px`;
+      }
+    }
+  }
+
+  function setMenu(open: boolean) {
+    if (results.open) return;
+    if (open && !menu.open) {
+      const status = local()?.status;
+      abandon.hidden = status !== 'countdown' && status !== 'racing';
+      menu.showModal();
+    } else if (!open && menu.open) {
+      menu.close();
+      canvas.focus();
+    }
+    syncKeyboard();
+  }
+
+  function exit(message?: string) {
+    if (!connected) return;
+    connected = false;
+    room.onStateChange.remove(snapshot);
+    room.onLeave.remove(lost);
+    if (room.connection.isOpen) void room.leave();
+    events.abort();
+    resize.disconnect();
+    clearTimeout(copyTimer);
+    results.close();
+    menu.close();
+    labels.replaceChildren();
+    for (const element of [
+      labels,
+      panel,
+      position,
+      find('race-hud'),
+      find('course-guide'),
+      find('race-message'),
+      find('start-race'),
+      abandon,
+    ])
+      element.hidden = true;
+    find('pause-title').textContent = 'Пауза';
+    const pause = find('pause-drive');
+    pause.firstChild!.textContent = 'Пауза ';
+    engine.dispose();
+    drive.dispose();
+    onExit(message);
+  }
+
+  function lost() {
+    exit('Связь с комнатой потеряна. Войдите заново по коду.');
+  }
+
+  function start() {
+    if (
+      !menu.open &&
+      !results.open &&
+      room.state.canStart &&
+      localId === room.state.hostId
+    ) {
+      room.send(raceMessages.start);
+    }
+  }
+
+  function continueDriving() {
+    room.send(raceMessages.continue);
+    results.close();
+    canvas.focus();
+  }
+
+  function updateFocus() {
+    focused = document.hasFocus() && !document.hidden;
+    syncKeyboard();
+  }
+
+  window.addEventListener(
+    'blur',
+    () => {
+      focused = false;
+      syncKeyboard();
+    },
+    { signal }
+  );
+  window.addEventListener('focus', updateFocus, { signal });
+  document.addEventListener('visibilitychange', updateFocus, { signal });
+  window.addEventListener('pagehide', () => exit(), { signal });
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey)
+        return;
+      if (event.code === 'Escape' && !results.open && !menu.open) {
+        event.preventDefault();
+        setMenu(true);
+      } else if (event.code === 'KeyE') start();
+    },
+    { signal }
+  );
+  menu.addEventListener(
+    'cancel',
+    (event) => {
+      event.preventDefault();
+      setMenu(false);
+    },
+    { signal }
+  );
+  results.addEventListener(
+    'cancel',
+    (event) => {
+      event.preventDefault();
+      continueDriving();
+    },
+    { signal }
+  );
+  find('pause-drive').addEventListener('click', () => setMenu(true), {
+    signal,
+  });
+  find('resume-drive').addEventListener('click', () => setMenu(false), {
+    signal,
+  });
+  find('exit-drive').addEventListener('click', () => exit(), { signal });
+  find('online-exit').addEventListener('click', () => exit(), { signal });
+  find('online-continue').addEventListener('click', continueDriving, {
+    signal,
+  });
+  find('start-race').addEventListener('click', start, { signal });
+  abandon.addEventListener(
+    'click',
+    () => {
+      room.send(raceMessages.abandon);
+      setMenu(false);
+    },
+    { signal }
+  );
+  const copy = find('copy-code');
+  copy.addEventListener(
+    'click',
+    async () => {
+      let label = 'Код скопирован';
+      try {
+        await navigator.clipboard.writeText(room.roomId);
+      } catch {
+        label = 'Скопируйте выделенный код';
+        const range = document.createRange();
+        range.selectNodeContents(find('room-code'));
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      if (signal.aborted) return;
+      copy.title = label;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copy.title = 'Скопировать код комнаты';
+      }, 2000);
+    },
+    { signal }
+  );
+
+  find('room-code').textContent = room.roomId;
+  find('pause-title').textContent = 'Меню комнаты';
+  find('pause-drive').firstChild!.textContent = 'Меню ';
+  find('drive-location').textContent = circuit.area.name;
+  canvas.setAttribute('aria-label', circuit.area.name);
+  nitro.max = settings.nitro.capacity;
+  panel.hidden = labels.hidden = false;
+  resize.observe(canvas);
+  room.onLeave(lost);
+  room.onStateChange(snapshot);
+  snapshot(room.state);
+  canvas.focus();
+  engine.runRenderLoop(frame);
+}

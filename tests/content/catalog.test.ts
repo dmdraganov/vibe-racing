@@ -1,5 +1,10 @@
 import { statSync } from 'node:fs';
-import { content, settings, type TrackConfig, type VehicleConfig } from '@game/content';
+import {
+  content,
+  settings,
+  type TrackConfig,
+  type VehicleConfig,
+} from '@game/content';
 import { expect, test } from 'vitest';
 
 test('ID уникальны внутри раздела и совпадают с ключами каталога', () => {
@@ -14,9 +19,12 @@ test('ID уникальны внутри раздела и совпадают с
 test('трассы ссылаются на покрытия и вмещают всех игроков', () => {
   for (const track of Object.values(content.tracks)) {
     expect(Object.hasOwn(content.surfaces, track.surface)).toBe(true);
-    expect(track.spawnPoints.length).toBeGreaterThanOrEqual(settings.maxPlayers);
+    expect(track.spawnPoints.length).toBeGreaterThanOrEqual(
+      settings.maxPlayers
+    );
     expect(track.checkpoints.length).toBeGreaterThan(0);
-    for (const checkpoint of track.checkpoints) expect(checkpoint.radius).toBeGreaterThan(0);
+    for (const checkpoint of track.checkpoints)
+      expect(checkpoint.radius).toBeGreaterThan(0);
   }
 });
 
@@ -26,7 +34,22 @@ test('физические параметры машин и покрытий п�
       expect(Number.isFinite(value) && value > 0).toBe(true);
     }
   }
-  for (const surface of Object.values(content.surfaces)) expect(surface.grip).toBeGreaterThan(0);
+  for (const surface of Object.values(content.surfaces))
+    expect(surface.grip).toBeGreaterThan(0);
+});
+
+test('полигоны имеют замкнутую ось дороги, покрытие и ограждения', () => {
+  for (const area of Object.values(content.drivingAreas)) {
+    expect(Object.hasOwn(content.surfaces, area.surface)).toBe(true);
+    expect(area.roadWidth).toBeGreaterThan(content.vehicles.mx5.physics.width);
+    expect(area.road.length).toBeGreaterThanOrEqual(3);
+    expect(area.barriers.length).toBeGreaterThan(0);
+    for (const [index, [x, y, z]] of area.road.entries()) {
+      const [nextX, nextY, nextZ] = area.road[(index + 1) % area.road.length]!;
+      expect(y).toBe(nextY);
+      expect((nextX === x) !== (nextZ === z)).toBe(true);
+    }
+  }
 });
 
 test('указанные модели существуют в public/assets', () => {

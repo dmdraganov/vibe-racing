@@ -1,0 +1,81 @@
+import type {
+  CircuitConfig,
+  DrivingAreaConfig,
+  Position,
+  RoadPose,
+  TrackCollider,
+} from '@game/content';
+import { createRoadRoute, offsetRoad } from './road.ts';
+
+export interface RaceGate extends RoadPose {
+  number: number;
+  width: number;
+  respawn: RoadPose;
+}
+
+function roundCorners(corners: CircuitConfig['corners']): Position[] {
+  return corners.flatMap(({ x, z, radius }, index): Position[] => {
+    if (radius === 0) return [[x, 0, z]];
+    const previous = corners[(index + corners.length - 1) % corners.length]!;
+    const next = corners[(index + 1) % corners.length]!;
+    const before = Math.hypot(x - previous.x, z - previous.z);
+    const after = Math.hypot(next.x - x, next.z - z);
+    const ux = (x - previous.x) / before;
+    const uz = (z - previous.z) / before;
+    const vx = (next.x - x) / after;
+    const vz = (next.z - z) / after;
+    const angle = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz);
+    const tangent = radius * Math.tan(Math.abs(angle) / 2);
+    const startX = x - ux * tangent;
+    const startZ = z - uz * tangent;
+    const cx = startX - uz * Math.sign(angle) * radius;
+    const cz = startZ + ux * Math.sign(angle) * radius;
+    const initial = Math.atan2(startZ - cz, startX - cx);
+    const steps = Math.ceil(Math.abs(angle) / (Math.PI / 24));
+    return Array.from({ length: steps + 1 }, (_, step) => {
+      const phase = initial + (angle * step) / steps;
+      return [cx + radius * Math.cos(phase), 0, cz + radius * Math.sin(phase)];
+    });
+  });
+}
+
+function buildBarriers(edge: Position[]): TrackCollider[] {
+  return edge.map(([x, , z], index) => {
+    const [nextX, , nextZ] = edge[(index + 1) % edge.length]!;
+    return {
+      position: [(x + nextX) / 2, 0.55, (z + nextZ) / 2],
+      halfExtents: [0.23, 0.55, Math.hypot(nextX - x, nextZ - z) / 2 + 0.06],
+      rotation: Math.atan2(nextX - x, nextZ - z),
+    };
+  });
+}
+
+export function buildCircuit(config: CircuitConfig) {
+  const { id, name, surface, roadWidth, laps } = config;
+  const road = roundCorners(config.corners);
+  const route = createRoadRoute(road);
+  const barriers = [-1, 1].flatMap((side) =>
+    buildBarriers(offsetRoad(road, (side * roadWidth) / 2))
+  );
+  const spawnPoints = config.grid.map(({ behindLine, lateral }) =>
+    route.at(-behindLine, lateral)
+  );
+  const gates = [...config.checkpoints, 0].map((distance, index): RaceGate => ({
+    ...route.at(distance),
+    number: index + 1,
+    width: roadWidth,
+    respawn: route.at(distance + 5),
+  }));
+  const area: DrivingAreaConfig = {
+    id,
+    name,
+    surface,
+    spawn: route.at(-9),
+    road,
+    roadWidth,
+    barriers,
+  };
+  return { area, route, spawnPoints, gates, laps };
+}
+
+export type Circuit = ReturnType<typeof buildCircuit>;

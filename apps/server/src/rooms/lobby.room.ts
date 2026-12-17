@@ -7,7 +7,9 @@ export class LobbyRoom extends Room {
   state = new LobbyState();
 
   onAuth(_client: Client, options: unknown) {
-    return isCompatibleJoin(options, settings.contentVersion);
+    return (
+      isCompatibleJoin(options, settings.contentVersion) && !('name' in options)
+    );
   }
 
   onJoin() {

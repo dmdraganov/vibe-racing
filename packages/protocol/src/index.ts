@@ -1,4 +1,21 @@
 export { isCompatibleJoin, type JoinOptions } from './messages/join.ts';
 export { LobbyState } from './schemas/lobby.ts';
+export {
+  isInputPacket,
+  raceMessages,
+  raceNetwork,
+  readRaceJoin,
+  validPlayerName,
+  type InputFrame,
+  type InputPacket,
+  type RaceJoinOptions,
+} from './messages/race.ts';
+export {
+  RacePlayerState,
+  RaceResultState,
+  RaceRoomState,
+  type RacePlayer,
+  type RaceRoomSnapshot,
+} from './schemas/race.ts';
 
 export const rooms = { lobby: 'lobby', race: 'race' } as const;

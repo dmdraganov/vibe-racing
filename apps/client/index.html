@@ -4,45 +4,178 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Afterlight: Street Racing</title>
-    <style>
-      body {
-        margin: 0;
-        min-height: 100svh;
-        display: grid;
-        place-items: center;
-        text-align: center;
-        background: #15132d;
-        color: #fff3e6;
-        font-family: system-ui, sans-serif;
-      }
-      h1 {
-        margin: 0;
-        font:
-          italic 1000 clamp(2rem, 11vw, 7rem) / 1 system-ui,
-          sans-serif;
-        letter-spacing: -0.07em;
-        transform: skewX(-5deg);
-      }
-      h1::after {
-        content: 'STREET RACING';
-        display: block;
-        font-size: 0.21em;
-        letter-spacing: 0.33em;
-        background:
-          linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) left / 23% 86% no-repeat,
-          linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) right / 23% 86% no-repeat;
-      }
-      output {
-        display: block;
-        margin-top: 2rem;
-        color: #bfbada;
-      }
-    </style>
   </head>
   <body>
     <main>
-      <h1>AFTERLIGHT</h1>
-      <output>Подключение к лобби…</output>
+      <section id="main-menu" class="main-menu">
+        <h1>AFTERLIGHT <span>STREET RACING</span></h1>
+        <div class="game-modes">
+          <button id="time-trial" class="primary" type="button">
+            Заезд на время
+          </button>
+          <button id="play" type="button">Свободная езда</button>
+        </div>
+        <form id="online-form" class="online-form" aria-label="Онлайн">
+          <label for="online-name">Имя игрока</label>
+          <input
+            id="online-name"
+            type="text"
+            autocomplete="nickname"
+            required
+          />
+          <button type="submit" id="create-room">Создать комнату</button>
+          <label for="join-code">Код комнаты</label>
+          <input
+            id="join-code"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" id="join-room">Войти</button>
+          <output id="online-status" hidden></output>
+        </form>
+        <output id="lobby-status">Подключение к лобби…</output>
+        <p id="drive-error" role="alert" hidden>
+          Не удалось запустить 3D-сцену. Проверьте поддержку WebGL и попробуйте
+          снова.
+        </p>
+      </section>
+      <section
+        id="free-drive"
+        class="free-drive"
+        aria-label="Свободная езда"
+        hidden
+      >
+        <canvas
+          tabindex="0"
+          aria-label="Игровая сцена"
+          aria-describedby="drive-controls"
+        ></canvas>
+        <header class="drive-header">
+          <div class="location">
+            <h2 id="drive-location">Портовый полигон</h2>
+            <p>Mazda MX-5 NA</p>
+          </div>
+          <section
+            class="race-hud"
+            id="race-hud"
+            aria-label="Прогресс гонки"
+            hidden
+          >
+            <time id="race-time">00:00.000</time>
+            <div class="race-progress">
+              <span>Круг <b id="race-lap"></b></span>
+              <span>Ворота <b id="race-gates"></b></span>
+              <span>Штраф <b id="race-penalty"></b></span>
+              <span id="online-position" hidden>Место <b></b></span>
+            </div>
+          </section>
+          <button type="button" id="pause-drive">Пауза <kbd>Esc</kbd></button>
+        </header>
+        <aside
+          id="online-room"
+          class="online-room"
+          aria-label="Игровая комната"
+          hidden
+        >
+          <button type="button" id="copy-code" title="Скопировать код комнаты">
+            Код <output id="room-code"></output>
+          </button>
+          <ul id="room-players" aria-label="Игроки"></ul>
+          <output id="room-message"></output>
+        </aside>
+        <div id="online-nametags" class="online-nametags" hidden></div>
+        <div id="course-guide" class="course-guide" hidden>
+          <span id="course-arrow" aria-hidden="true">↑</span>
+          <span>До ворот <b id="course-distance"></b></span>
+        </div>
+        <div id="race-message" class="race-message" role="status" hidden></div>
+        <button class="start-race" id="start-race" type="button" hidden>
+          Начать заезд <kbd>E</kbd>
+        </button>
+        <div class="drive-footer">
+          <div class="telemetry">
+            <div class="speed">
+              <span id="drive-speed">0</span> <span>км/ч</span>
+            </div>
+            <label for="nitro">Нитро</label>
+            <meter id="nitro" min="0" max="100" value="100"></meter>
+          </div>
+          <dl id="drive-controls" class="controls">
+            <div>
+              <dt><kbd>WASD</kbd> / <kbd>↑↓←→</kbd></dt>
+              <dd>Управление</dd>
+            </div>
+            <div>
+              <dt><kbd>Space</kbd></dt>
+              <dd>Ручник</dd>
+            </div>
+            <div>
+              <dt><kbd>Shift</kbd></dt>
+              <dd>Нитро</dd>
+            </div>
+            <div>
+              <dt><kbd>R</kbd></dt>
+              <dd>Сброс на дорогу</dd>
+            </div>
+          </dl>
+        </div>
+        <dialog id="pause-menu" aria-labelledby="pause-title">
+          <h2 id="pause-title">Пауза</h2>
+          <button class="primary" type="button" id="resume-drive" autofocus>
+            Продолжить
+          </button>
+          <button type="button" id="abandon-race" hidden>
+            Отказаться от заезда
+          </button>
+          <button type="button" id="exit-drive">Главное меню</button>
+        </dialog>
+        <dialog id="race-results" aria-labelledby="results-title">
+          <p class="results-course">Bay Circuit</p>
+          <h2 id="results-title"></h2>
+          <dl class="results-data">
+            <dt>Автомобиль</dt>
+            <dd id="results-car"></dd>
+            <dt>Круги</dt>
+            <dd id="results-laps"></dd>
+            <dt>Время</dt>
+            <dd id="results-time"></dd>
+            <dt>Штраф</dt>
+            <dd id="results-penalty"></dd>
+            <dt class="result-total">Итог</dt>
+            <dd class="result-total" id="results-total"></dd>
+          </dl>
+          <button class="primary" type="button" id="restart-race" autofocus>
+            Проехать ещё раз
+          </button>
+          <button type="button" id="continue-drive">Продолжить езду</button>
+          <button type="button" id="exit-results">Главное меню</button>
+        </dialog>
+        <dialog id="online-results" aria-labelledby="online-results-title">
+          <p class="results-course">Bay Circuit</p>
+          <h2 id="online-results-title">Результаты заезда</h2>
+          <div class="results-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Место</th>
+                  <th scope="col">Игрок</th>
+                  <th scope="col">Автомобиль</th>
+                  <th scope="col">Круги</th>
+                  <th scope="col">Время</th>
+                  <th scope="col">Штраф</th>
+                  <th scope="col">Итог</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <button class="primary" type="button" id="online-continue" autofocus>
+            Продолжить езду
+          </button>
+          <button type="button" id="online-exit">Главное меню</button>
+        </dialog>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,145 @@
+import type { NitroConfig, VehicleHandling } from '@game/content';
+
+export interface DrivingInput {
+  throttle: boolean;
+  brake: boolean;
+  steering: -1 | 0 | 1;
+  handbrake: boolean;
+  nitro: boolean;
+}
+
+export const idleDrivingInput: DrivingInput = {
+  throttle: false,
+  brake: false,
+  steering: 0,
+  handbrake: false,
+  nitro: false,
+};
+
+interface Velocity {
+  x: number;
+  z: number;
+}
+
+export interface DriverState {
+  steering: number;
+  nitro: number;
+  rechargeDelay: number;
+}
+
+export function createDriver(
+  profile: VehicleHandling,
+  nitroConfig: NitroConfig,
+  surfaceGrip: number
+) {
+  let steering = 0;
+  let nitro = nitroConfig.capacity;
+  let rechargeDelay = 0;
+  const grip = Math.max(0.35, Math.min(1.3, profile.grip * surfaceGrip));
+  const stopped = 0.2;
+
+  function step(
+    input: DrivingInput,
+    velocity: Velocity,
+    yaw: number,
+    dt: number
+  ) {
+    const speed = velocity.x * Math.sin(yaw) + velocity.z * Math.cos(yaw);
+    steering +=
+      (input.steering - steering) *
+      (1 - Math.exp(-profile.steeringResponse * dt));
+    const turningSpeed =
+      Math.min(1, Math.abs(speed) / 4) / (1 + Math.abs(speed) / 35);
+    const heading =
+      Math.abs(speed) < stopped
+        ? yaw
+        : yaw +
+          steering *
+            profile.steeringRate *
+            Math.sign(speed) *
+            turningSpeed *
+            dt;
+    const forwardX = Math.sin(heading);
+    const forwardZ = Math.cos(heading);
+    // Project the existing velocity onto the new heading to retain lateral inertia.
+    const forward = velocity.x * forwardX + velocity.z * forwardZ;
+    const sideways = velocity.x * forwardZ - velocity.z * forwardX;
+    const direction = Number(input.throttle) - Number(input.brake);
+    const shifting =
+      (direction > 0 && forward < -stopped) ||
+      (direction < 0 && forward > stopped);
+    const braking = shifting || (input.throttle && input.brake);
+    const nitroActive =
+      input.nitro &&
+      direction === 1 &&
+      forward > nitroConfig.minimumSpeed &&
+      nitro > 0;
+
+    if (nitroActive) {
+      nitro = Math.max(0, nitro - nitroConfig.burnRate * dt);
+      if (nitro < 1e-8) nitro = 0;
+      rechargeDelay = nitroConfig.rechargeDelay;
+    } else {
+      const rechargeTime = Math.max(0, dt - rechargeDelay);
+      rechargeDelay = Math.max(0, rechargeDelay - dt);
+      nitro = Math.min(
+        nitroConfig.capacity,
+        nitro + rechargeTime * nitroConfig.rechargeRate
+      );
+    }
+
+    const limit =
+      direction < 0
+        ? profile.reverseSpeed
+        : profile.topSpeed * (nitroActive ? nitroConfig.speedMultiplier : 1);
+    const acceleration = braking
+      ? 0
+      : direction *
+        profile.acceleration *
+        Math.max(0, 1 - Math.abs(forward) / limit) *
+        Math.min(1, grip) *
+        (nitroActive ? nitroConfig.accelerationMultiplier : 1);
+    const drag = Math.abs(forward) > 0.01 ? 0.12 + 0.0008 * forward ** 2 : 0;
+    const brake =
+      grip * profile.braking * (Number(braking) + (input.handbrake ? 0.25 : 0));
+    const rolling =
+      Math.sign(forward) * Math.max(0, Math.abs(forward) - (drag + brake) * dt);
+    const longitudinal = rolling + acceleration * dt;
+    const lateral =
+      sideways *
+      Math.exp(
+        -profile.lateralDamping *
+          grip *
+          (input.handbrake ? profile.handbrakeGrip : 1) *
+          dt
+      );
+    return {
+      yaw: heading,
+      velocity: {
+        x: forwardX * longitudinal + forwardZ * lateral,
+        z: forwardZ * longitudinal - forwardX * lateral,
+      },
+      nitroActive,
+    };
+  }
+
+  return {
+    step,
+    snapshot(): DriverState {
+      return { steering, nitro, rechargeDelay };
+    },
+    restore(state: DriverState) {
+      ({ steering, nitro, rechargeDelay } = state);
+    },
+    get nitro() {
+      return nitro;
+    },
+    centerSteering() {
+      steering = 0;
+    },
+    refillNitro() {
+      nitro = nitroConfig.capacity;
+      rechargeDelay = 0;
+    },
+  };
+}
