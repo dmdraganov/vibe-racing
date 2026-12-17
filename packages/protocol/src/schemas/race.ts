@@ -3,6 +3,7 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
 export const CarState = schema(
   {
     x: t.float32().default(0),
+    y: t.float32().default(0),
     z: t.float32().default(0),
     yaw: t.float64().default(0),
     speed: t.float32().default(0),

@@ -307,8 +307,8 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
         session.player.status === 'racing' &&
         this.race.stateOf(id)?.phase === 'results'
       ) {
-        const { x, z, yaw } = session.drive.getState();
-        this.place(session, { position: [x, 0, z], rotation: yaw });
+        const { x, y, z, yaw } = session.drive.getState();
+        this.place(session, { position: [x, y, z], rotation: yaw });
       }
     }
     if (this.state.phase === 'countdown' && this.race.phase === 'racing') {

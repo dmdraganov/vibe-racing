@@ -32,9 +32,13 @@ test('сеть связывает пять районов и лежит внут
       expect(Math.max(Math.abs(x), Math.abs(z)) + width / 2).toBeLessThan(
         halfSize
       );
-      expect(y).toBe(0);
-      if (index > 0)
-        expect(centerline[index]).not.toEqual(centerline[index - 1]);
+      expect(y).toBeGreaterThanOrEqual(0);
+      if (index > 0) {
+        const [px, py, pz] = centerline[index - 1]!;
+        const horizontal = Math.hypot(x - px, z - pz);
+        expect(horizontal).toBeGreaterThan(0);
+        expect(Math.abs(y - py) / horizontal).toBeLessThan(0.07);
+      }
     }
   }
 });

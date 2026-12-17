@@ -9,6 +9,7 @@ export interface TrackCollider {
   position: Position;
   halfExtents: Position;
   rotation?: number;
+  pitch?: number;
 }
 
 export interface TrackConfig {
@@ -63,6 +64,7 @@ export interface RoadWorldConfig {
       x: number;
       z: number;
       radius: number;
+      height?: number;
       node?: { id: string; district: DistrictId };
     }[];
   };

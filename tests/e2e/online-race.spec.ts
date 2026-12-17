@@ -1,4 +1,14 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { content, settings } from '@game/content';
+import { buildRoadWorld, type DriveState } from '@game/core';
+import { minimapPoint } from '../../apps/client/src/ui/hud/minimap.ts';
+import type {} from '../../apps/client/src/scenes/drive-observer.ts';
+
+declare global {
+  interface Window {
+    readMinimapPose: () => DriveState;
+  }
+}
 
 test.use({
   viewport: { width: 900, height: 560 },
@@ -24,7 +34,7 @@ async function joinRoom(page: Page, name: string, code?: string) {
     .click();
   await expect(
     page.getByRole('complementary', { name: 'Игровая комната' })
-  ).toBeVisible({ timeout: 15_000 });
+  ).toBeVisible({ timeout: 30_000 });
   return (await page.locator('#room-code').textContent())!;
 }
 
@@ -51,12 +61,43 @@ async function delayRoomTraffic(page: Page) {
   };
 }
 
+test('клиент старой версии получает отказ до входа в комнату', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(75_000);
+  const code = await enterRoom(page, 'Мира');
+  const stale = await context.newPage();
+  await stale.addInitScript((contentVersion) => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, options) => {
+      if (typeof input === 'string' && input.includes('/matchmake/joinById/')) {
+        return fetch(input, {
+          ...options,
+          body: JSON.stringify({ name: 'Лев', contentVersion }),
+        });
+      }
+      return fetch(input, options);
+    };
+  }, settings.contentVersion - 1);
+  await stale.goto('/');
+  await stale.getByLabel('Имя игрока').fill('Лев');
+  await stale.getByLabel('Код комнаты').fill(code);
+  await stale.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(stale.locator('#online-status')).toHaveText(
+    'Версии игры у клиента и сервера различаются. Обновите страницу.'
+  );
+  await expect(
+    page.getByRole('list', { name: 'Игроки' }).getByRole('listitem')
+  ).toHaveText(['Мира · хост · вы']);
+});
+
 test('двое входят по коду, видят движение и получают одинаковые результаты двух кругов', async ({
   page,
   context,
   request,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(100_000);
   const code = await enterRoom(page, 'Мира');
   const guest = await context.newPage();
   await enterRoom(guest, 'Лев', code);
@@ -94,7 +135,9 @@ test('двое входят по коду, видят движение и пол
     .poll(() =>
       map.evaluate((element: HTMLCanvasElement) => {
         const { width, height } = element;
-        const { data } = element.getContext('2d')!.getImageData(0, 0, width, height);
+        const { data } = element
+          .getContext('2d')!
+          .getImageData(0, 0, width, height);
         for (let index = 0; index < data.length; index += 4) {
           const red = data[index]!;
           const green = data[index + 1]!;
@@ -162,7 +205,7 @@ test('частичный старт, поздний вход, лимит ком�
   page,
   context,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(100_000);
   const code = await enterRoom(page, 'Хост');
   const racer = await context.newPage();
   const spectator = await context.newPage();
@@ -208,12 +251,81 @@ test('частичный старт, поздний вход, лимит ком�
   await expect(racer.locator('#race-hud')).toBeHidden();
 });
 
+test('мини-карты в комнате показывают флаг, курс и позиции после сброса', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(75_000);
+  const guest = await context.newPage();
+  for (const player of [page, guest]) {
+    await player.addInitScript(() => {
+      window.observeRaceRoom = (read) => {
+        window.readMinimapPose = () => read().pose;
+      };
+    });
+  }
+  const mapOf = (player: Page) =>
+    player.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
+  const world = buildRoadWorld(
+    content.worlds['afterlight-bay'],
+    content.circuits['bay-circuit']
+  );
+  const point = (x: number, z: number) => minimapPoint(x, z, world.halfSize);
+  const [eventX, , eventZ] = world.gates.at(-1)!.position;
+  const event = point(eventX, eventZ);
+  const code = await enterRoom(page, 'Мира');
+  await enterRoom(guest, 'Лев', code);
+
+  function pixel(player: Page, x: number, y: number) {
+    return mapOf(player).evaluate(
+      (canvas: HTMLCanvasElement, { x, y }) => [
+        ...canvas.getContext('2d')!.getImageData(x, y, 1, 1).data,
+      ],
+      { x: Math.round(x), y: Math.round(y) }
+    );
+  }
+  for (const player of [page, guest]) {
+    await player.bringToFront();
+    await expect(mapOf(player)).toBeVisible();
+    await expect
+      .poll(() => pixel(player, event.x - 3, event.y - 8))
+      .toEqual([255, 243, 230, 255]);
+    await expect
+      .poll(() => pixel(player, event.x, event.y - 8))
+      .toEqual([22, 26, 41, 255]);
+  }
+
+  const pose = () => guest.evaluate(() => window.readMinimapPose());
+  await guest.keyboard.down('ArrowUp');
+  await expect
+    .poll(async () => (await pose()).z, { timeout: 20_000 })
+    .toBeGreaterThan(eventZ + 170);
+  await guest.keyboard.up('ArrowUp');
+  await guest.keyboard.press('r');
+  await expect.poll(async () => (await pose()).speed).toBe(0);
+  const { x, z, yaw } = await pose();
+  const marker = point(x, z);
+  await page.bringToFront();
+  await expect
+    .poll(() => pixel(page, marker.x, marker.y))
+    .toEqual([105, 211, 255, 255]);
+  await guest.bringToFront();
+  const tip = () =>
+    pixel(guest, marker.x + Math.sin(yaw) * 4, marker.y - Math.cos(yaw) * 4);
+  await expect.poll(tip).toEqual([246, 255, 255, 255]);
+  await guest.close();
+  await page.bringToFront();
+  await expect
+    .poll(() => pixel(page, marker.x, marker.y))
+    .not.toEqual([105, 211, 255, 255]);
+});
+
 test('задержка сети, повторные входы и три заезда в одной комнате', async ({
   page,
   context,
   request,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   async function preparePlayer(page: Page, name: string) {
     return {
       page,

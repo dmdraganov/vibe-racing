@@ -4,6 +4,7 @@ import { createCircuitRace, type RaceResult } from './circuit-race.ts';
 
 interface Point {
   x: number;
+  y?: number;
   z: number;
 }
 

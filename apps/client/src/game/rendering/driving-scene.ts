@@ -57,13 +57,15 @@ export function createDrivingScene(
     finish: StandardMaterial,
     parent?: TransformNode,
     rotation = 0,
-    roll = 0
+    roll = 0,
+    pitch = 0
   ) {
     const mesh = CreateBox(name, { width, height, depth }, scene);
     mesh.parent = parent ?? null;
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotation;
     mesh.rotation.z = roll;
+    mesh.rotation.x = pitch;
     mesh.material = finish;
     mesh.isPickable = false;
     if (!parent) {
@@ -94,9 +96,9 @@ export function createDrivingScene(
     const positions: number[] = [];
     const normals: number[] = [];
     const indices: number[] = [];
-    for (const [index, [x, , z]] of left.entries()) {
-      const [rx, , rz] = right[index]!;
-      positions.push(x, y, z, rx, y, rz);
+    for (const [index, [x, height, z]] of left.entries()) {
+      const [rx, rh, rz] = right[index]!;
+      positions.push(x, height + y, z, rx, rh + y, rz);
       normals.push(0, 1, 0, 0, 1, 0);
       if (!closed && index === left.length - 1) continue;
       const a = index * 2;
@@ -125,16 +127,22 @@ export function createDrivingScene(
       if (openings.some((at) => Math.abs(distance - at) < halfWidth + 2))
         continue;
       const {
-        position: [x, , z],
+        position: [x, y, z],
         rotation,
       } = axis.at(distance);
       box(
         'lane dash',
-        [x, 0.012, z],
+        [x, y + 0.012, z],
         [0.15, 0.014, 3.6],
         paint,
         undefined,
-        rotation
+        rotation,
+        0,
+        -Math.atan2(
+          axis.at(distance + 1.8).position[1] -
+            axis.at(distance - 1.8).position[1],
+          3.6
+        )
       );
     }
   }
@@ -156,6 +164,7 @@ export function createDrivingScene(
     position: [x, y, z],
     halfExtents: [hx, hy, hz],
     rotation = 0,
+    pitch = 0,
   } of area.barriers) {
     box(
       'barrier',
@@ -163,7 +172,9 @@ export function createDrivingScene(
       [hx * 2, hy * 2, hz * 2],
       jersey,
       undefined,
-      rotation
+      rotation,
+      0,
+      pitch
     );
     box(
       'cap',
@@ -171,7 +182,9 @@ export function createDrivingScene(
       [hx * 2 + 0.03, 0.12, hz * 2 + 0.03],
       rail,
       undefined,
-      rotation
+      rotation,
+      0,
+      pitch
     );
   }
 

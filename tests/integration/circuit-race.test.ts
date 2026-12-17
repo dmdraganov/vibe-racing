@@ -89,6 +89,31 @@ test('штрафной сброс сохраняет прогресс и ста�
   });
 });
 
+test('проезд под верхними воротами не даёт прогресс, а сброс сохраняет их уровень', () => {
+  const first = circuit.gates[0]!;
+  const elevated: RaceGate = {
+    ...first,
+    position: [first.position[0], 8, first.position[2]],
+    respawn: {
+      ...first.respawn,
+      position: [first.respawn.position[0], 8, first.respawn.position[2]],
+    },
+  };
+  const race = launch(
+    createCircuitRace(
+      { ...circuit, gates: [elevated, ...circuit.gates.slice(1)] },
+      settings.race,
+      tickRate
+    )
+  );
+  const [before, after] = cross(elevated);
+  race.step(before, after);
+  expect(race.getState()).toMatchObject({ passedGates: 0 });
+  race.step({ ...before, y: 8 }, { ...after, y: 8 });
+  expect(race.getState()).toMatchObject({ passedGates: 1 });
+  expect(race.reset()).toEqual(elevated.respawn);
+});
+
 test('первый финиш переключает круг, второй фиксирует результат и повтор начинается с нуля', () => {
   const race = launch();
   for (const gate of circuit.gates) race.step(...cross(gate));

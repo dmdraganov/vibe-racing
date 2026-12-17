@@ -5,6 +5,7 @@ import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import { createRaceHud } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
+import type {} from './drive-observer.ts';
 
 export async function showFreeDrive(
   screen: HTMLElement,
@@ -133,10 +134,11 @@ export async function showFreeDrive(
     const pose = {
       ...current,
       x: previous.x + (current.x - previous.x) * alpha,
+      y: previous.y + (current.y - previous.y) * alpha,
       z: previous.z + (current.z - previous.z) * alpha,
       yaw: previous.yaw + (current.yaw - previous.yaw) * alpha,
     };
-    car.position.set(pose.x, 0, pose.z);
+    car.position.set(pose.x, pose.y, pose.z);
     car.rotation.y = pose.yaw;
     camera.update(pose, dt, snap);
     map.draw(pose);
@@ -252,5 +254,6 @@ export async function showFreeDrive(
     keyboard.setEnabled(true);
     canvas.focus();
   }
+  if (import.meta.env.DEV) window.observeFreeDrive?.(() => sim.getState());
   engine.runRenderLoop(frame);
 }

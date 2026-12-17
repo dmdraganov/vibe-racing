@@ -11,6 +11,7 @@ import {
   nearestRoadPose,
   nearestSafeRoadPose,
 } from '../tracks/nearest-road.ts';
+import { createRoadHeight } from '../tracks/road-height.ts';
 import {
   createDriver,
   type DriverState,
@@ -19,6 +20,7 @@ import {
 
 export interface DriveState {
   x: number;
+  y: number;
   z: number;
   yaw: number;
   speed: number;
@@ -37,8 +39,12 @@ interface Point3 {
   z: number;
 }
 
-function yawRotation(yaw: number) {
-  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+function roadRotation(yaw: number, pitch = 0) {
+  const s = Math.sin(yaw / 2);
+  const c = Math.cos(yaw / 2);
+  const p = Math.sin(pitch / 2);
+  const q = Math.cos(pitch / 2);
+  return { x: c * p, y: s * q, z: -s * p, w: c * q };
 }
 
 export async function createFreeDrive(
@@ -51,6 +57,7 @@ export async function createFreeDrive(
   const world = await createWorld(physics);
   const driver = createDriver(vehicle, nitro, surfaceGrip);
   const dt = world.timestep;
+  const roadHeight = createRoadHeight(area.roadGraph);
   let yaw = area.spawn.rotation;
   let nitroActive = false;
 
@@ -58,11 +65,12 @@ export async function createFreeDrive(
     position: [x, y, z],
     halfExtents: [hx, hy, hz],
     rotation = 0,
+    pitch = 0,
   } of area.barriers) {
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(hx, hy, hz)
         .setTranslation(x, y, z)
-        .setRotation(yawRotation(rotation))
+        .setRotation(roadRotation(rotation, pitch))
         .setFriction(0.35)
     );
   }
@@ -85,17 +93,18 @@ export async function createFreeDrive(
     const [x, y, z] = pose.position;
     yaw = pose.rotation;
     body.setTranslation({ x, y: y + 0.5, z }, true);
-    body.setRotation(yawRotation(yaw), true);
+    body.setRotation(roadRotation(yaw), true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     driver.centerSteering();
     nitroActive = false;
   }
 
   function getState(): DriveState {
-    const { x, z } = body.translation();
+    const { x, y, z } = body.translation();
     const velocity = body.linvel();
     return {
       x,
+      y: y - 0.5,
       z,
       yaw,
       speed: Math.hypot(velocity.x, velocity.z),
@@ -122,11 +131,8 @@ export async function createFreeDrive(
       yaw = state.yaw;
       nitroActive = state.nitroActive;
       driver.restore(state);
-      body.setTranslation(
-        { x: state.x, y: body.translation().y, z: state.z },
-        true
-      );
-      body.setRotation(yawRotation(yaw), true);
+      body.setTranslation({ x: state.x, y: state.y + 0.5, z: state.z }, true);
+      body.setRotation(roadRotation(yaw), true);
       body.setLinvel({ x: state.velocityX, y: 0, z: state.velocityZ }, true);
       return getState();
     },
@@ -139,17 +145,21 @@ export async function createFreeDrive(
       const next = driver.step(input, body.linvel(), yaw, dt);
       yaw = next.yaw;
       nitroActive = next.nitroActive;
-      body.setRotation(yawRotation(yaw), true);
+      body.setRotation(roadRotation(yaw), true);
       body.setLinvel({ ...next.velocity, y: 0 }, true);
       world.step();
+      const { x, y, z } = body.translation();
+      const height = roadHeight(x, y - 0.5, z) + 0.5;
+      if (height !== y) body.setTranslation({ x, y: height, z }, true);
       return getState();
     },
     reset() {
-      const { x, z } = body.translation();
+      const { x, y, z } = body.translation();
       const pose = area.roadGraph
         ? nearestSafeRoadPose(
             area,
             x,
+            y - 0.5,
             z,
             yaw,
             Math.hypot(vehicle.width, vehicle.length) / 2 + 0.2

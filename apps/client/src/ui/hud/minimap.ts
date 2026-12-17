@@ -45,15 +45,44 @@ export function createMinimap(canvas: HTMLCanvasElement, world: RoadWorld) {
     }
     layer.stroke();
   }
+  layer.beginPath();
+  for (const { centerline } of world.graph.sections) {
+    let drawing = false;
+    for (const [index, [x, y, z]] of centerline.slice(1).entries()) {
+      const [px, py, pz] = centerline[index]!;
+      if (y === 0 && py === 0) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) {
+        const start = project(px, pz);
+        layer.moveTo(start.x, start.y);
+        drawing = true;
+      }
+      const end = project(x, z);
+      layer.lineTo(end.x, end.y);
+    }
+  }
+  layer.lineWidth = 5.5;
+  layer.strokeStyle = '#161a29';
+  layer.stroke();
+  layer.lineWidth = 3.5;
+  layer.strokeStyle = '#9da7bc';
+  layer.stroke();
   const [x, , z] = world.gates.at(-1)!.position;
   const event = project(x, z);
-  layer.translate(event.x, event.y);
-  layer.rotate(Math.PI / 4);
-  layer.fillStyle = '#ffc078';
-  layer.fillRect(-5, -5, 10, 10);
-  layer.strokeStyle = '#161a29';
-  layer.lineWidth = 1.5;
-  layer.strokeRect(-5, -5, 10, 10);
+  const flagLeft = Math.round(event.x) - 5;
+  const flagTop = Math.round(event.y) - 9;
+  layer.fillStyle = '#161a29';
+  layer.fillRect(flagLeft - 1, flagTop - 1, 15, 13);
+  layer.fillStyle = '#fff3e6';
+  layer.fillRect(flagLeft, flagTop, 2, 11);
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 4; column++) {
+      if ((row + column) % 2 !== 0) continue;
+      layer.fillRect(flagLeft + 2 + column * 3, flagTop + row * 3, 3, 3);
+    }
+  }
 
   canvas.hidden = false;
   return {

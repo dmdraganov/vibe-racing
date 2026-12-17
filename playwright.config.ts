@@ -6,9 +6,15 @@ const offline = process.env.E2E_OFFLINE === '1';
 
 export default defineConfig({
   testDir: './tests/e2e',
-  ...(offline && {
-    testIgnore: ['**/lobby.spec.ts', '**/online-race.spec.ts'],
-  }),
+  testIgnore: [
+    ...(offline ? ['**/lobby.spec.ts', '**/online-race.spec.ts'] : []),
+    ...(offline || process.env.E2E_ROOM_ACCEPTANCE !== '1'
+      ? ['**/room-acceptance.spec.ts']
+      : []),
+    ...(process.env.E2E_WORLD_ACCEPTANCE !== '1'
+      ? ['**/world-acceptance.spec.ts']
+      : []),
+  ],
   use: { baseURL: `http://127.0.0.1:${clientPort}` },
   webServer: [
     ...(!offline

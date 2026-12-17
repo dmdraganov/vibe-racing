@@ -10,7 +10,8 @@ type PlaceBox = (
   material: StandardMaterial,
   parent?: TransformNode,
   rotation?: number,
-  roll?: number
+  roll?: number,
+  pitch?: number
 ) => void;
 
 export function addBayEnvironment(
@@ -242,10 +243,27 @@ export function addBayEnvironment(
   box('lighthouse roof', [-352, 27, 208], [7.6, 1.3, 7.6], metal);
   box('city landmark', [198, 29, 225], [24, 58, 24], walls[2]!);
   box('city landmark cap', [198, 59, 225], [26, 2, 26], amber);
-  // The deck is a landmark, with clearance over the highway and columns outside it.
-  box('overpass deck', [753, 7.8, 108], [13, 1.3, 63], metal);
-  for (const z of [94, 122]) {
-    box('overpass column', [753, 3.8, z], [1.8, 7.6, 1.8], quay);
+  for (const [index, [x, y, z]] of circuit.linkRoad.slice(0, -1).entries()) {
+    const [ex, ey, ez] = circuit.linkRoad[index + 1]!;
+    if (y === 0 && ey === 0) continue;
+    const dx = ex - x;
+    const dz = ez - z;
+    const rise = ey - y;
+    box(
+      'overpass deck',
+      [(x + ex) / 2, (y + ey) / 2 - 0.5, (z + ez) / 2],
+      [circuit.area.roadWidth, 0.8, Math.hypot(dx, rise, dz)],
+      metal,
+      undefined,
+      Math.atan2(dx, dz),
+      0,
+      -Math.atan2(rise, Math.hypot(dx, dz))
+    );
+  }
+  for (const x of [706, 947]) {
+    for (const z of [81, 137]) {
+      box('overpass column', [x, 3.6, z], [1.8, 7.2, 1.8], quay);
+    }
   }
   for (const [x, , z] of circuit.junctions) {
     for (const side of [-1, 1]) {

@@ -12,6 +12,7 @@ import {
 import type { RaceConnection } from '../network/race.ts';
 import { createRaceHud, formatTime } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
+import type {} from './drive-observer.ts';
 
 const config = content.circuits['bay-circuit'];
 const tickRate = settings.physics.tickRate;
@@ -219,14 +220,14 @@ export async function showOnlineRace(
     }
     const now = performance.now();
     const { pose, snap } = prediction.sample(dt);
-    car.position.set(pose.x, 0, pose.z);
+    car.position.set(pose.x, pose.y, pose.z);
     car.rotation.y = pose.yaw;
     camera.update(pose, dt, snap);
     const markers = [];
     for (const { car: model, path, color } of rivals.values()) {
       const other = path.sample(now);
       if (!other) continue;
-      model.position.set(other.x, 0, other.z);
+      model.position.set(other.x, other.y, other.z);
       model.rotation.y = other.yaw;
       markers.push({ ...other, color });
     }
@@ -270,7 +271,7 @@ export async function showOnlineRace(
       canvas.clientHeight
     );
     for (const { car: model, tag } of rivals.values()) {
-      anchor.set(model.position.x, 1.65, model.position.z);
+      anchor.set(model.position.x, model.position.y + 1.65, model.position.z);
       const point = Vector3.Project(anchor, identity, projection, viewport);
       tag.hidden =
         point.z < 0 ||
@@ -452,6 +453,17 @@ export async function showOnlineRace(
   room.onLeave(lost);
   room.onStateChange(snapshot);
   snapshot(room.state);
+  if (import.meta.env.DEV) {
+    window.observeRaceRoom?.(
+      () => ({
+        pose: drive.getState(),
+        status: connected ? (local()?.status ?? 'connecting') : 'disconnected',
+        tick: room.state.tick,
+        elapsedSeconds: room.state.elapsedSeconds,
+      }),
+      () => new Promise((resolve) => room.ping(resolve))
+    );
+  }
   canvas.focus();
   engine.runRenderLoop(frame);
 }

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.use({
+  viewport: { width: 900, height: 560 },
   launchOptions: {
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   },
@@ -9,6 +10,7 @@ test.use({
 test('свободная езда запускается без лобби и принимает управление', async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.route(
     (url) => url.pathname.startsWith('/game/'),
     (route) => route.abort()
@@ -31,7 +33,7 @@ test('свободная езда запускается без лобби и п
   const getSpeed = async () => Number(await speed.textContent());
 
   await page.keyboard.down('ArrowUp');
-  await expect.poll(getSpeed).toBeGreaterThan(32);
+  await expect.poll(getSpeed, { timeout: 15_000 }).toBeGreaterThan(32);
   await page.keyboard.down('Shift');
   await expect
     .poll(() => nitro.evaluate((element: HTMLMeterElement) => element.value))

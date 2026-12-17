@@ -19,6 +19,7 @@ export function createPrediction(
   let pending: InputPacket[] = [];
   let unbatched: InputFrame | undefined;
   let offsetX = 0;
+  let offsetY = 0;
   let offsetZ = 0;
   let offsetYaw = 0;
   let snap = true;
@@ -56,7 +57,7 @@ export function createPrediction(
         revision = player.revision;
         pending = [];
         unbatched = undefined;
-        offsetX = offsetZ = offsetYaw = 0;
+        offsetX = offsetY = offsetZ = offsetYaw = 0;
         snap = true;
         return;
       }
@@ -79,20 +80,26 @@ export function createPrediction(
       }
       const after = drive.getState();
       offsetX += before.x - after.x;
+      offsetY += before.y - after.y;
       offsetZ += before.z - after.z;
       offsetYaw += angleDelta(after.yaw, before.yaw);
-      if (Math.hypot(offsetX, offsetZ) > 8 || Math.abs(offsetYaw) > 1.2) {
-        offsetX = offsetZ = offsetYaw = 0;
+      if (
+        Math.hypot(offsetX, offsetY, offsetZ) > 8 ||
+        Math.abs(offsetYaw) > 1.2
+      ) {
+        offsetX = offsetY = offsetZ = offsetYaw = 0;
         snap = true;
       }
     },
     sample(dt: number): { pose: DriveState; snap: boolean } {
       const fade = Math.exp(-14 * dt);
       offsetX *= fade;
+      offsetY *= fade;
       offsetZ *= fade;
       offsetYaw *= fade;
       const pose = drive.getState();
       pose.x += offsetX;
+      pose.y += offsetY;
       pose.z += offsetZ;
       pose.yaw += offsetYaw;
       const result = { pose, snap };
@@ -102,7 +109,7 @@ export function createPrediction(
   };
 }
 
-type Pose = Pick<DriveState, 'x' | 'z' | 'yaw'>;
+type Pose = Pick<DriveState, 'x' | 'y' | 'z' | 'yaw'>;
 
 export function createRemoteInterpolation(tickRate: number) {
   const delayTicks = (tickRate * raceNetwork.interpolationMs) / 1000;
@@ -111,12 +118,17 @@ export function createRemoteInterpolation(tickRate: number) {
   let revision = -1;
   let receivedAt = 0;
   return {
-    push(tick: number, nextRevision: number, { x, z, yaw }: Pose, now: number) {
+    push(
+      tick: number,
+      nextRevision: number,
+      { x, y, z, yaw }: Pose,
+      now: number
+    ) {
       if (revision !== nextRevision) samples = [];
       if ((samples.at(-1)?.tick ?? -1) >= tick) return;
       revision = nextRevision;
       receivedAt = now;
-      samples.push({ tick, x, z, yaw });
+      samples.push({ tick, x, y, z, yaw });
       if (samples.length > 12) samples.shift();
     },
     sample(now: number): Pose | undefined {
@@ -134,6 +146,7 @@ export function createRemoteInterpolation(tickRate: number) {
       const blend = (tick - a.tick) / (b.tick - a.tick);
       return {
         x: a.x + (b.x - a.x) * blend,
+        y: a.y + (b.y - a.y) * blend,
         z: a.z + (b.z - a.z) * blend,
         yaw: a.yaw + angleDelta(a.yaw, b.yaw) * blend,
       };

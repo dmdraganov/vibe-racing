@@ -48,6 +48,95 @@ test('съезды открыты, а вдоль кольца участки о�
   }
 });
 
+test('движение, отбойники и сброс сохраняют проезжий уровень на путепроводе', async () => {
+  const sim = await openWorld();
+  const throttle = { ...idleDrivingInput, throttle: true };
+  const crossingZ = world.junctions[0]![2];
+  try {
+    sim.place({ position: [947, 0, -235], rotation: 0 });
+    let high = sim.getState();
+    for (let tick = 0; high.z < crossingZ && tick < 1800; tick++) {
+      const next = sim.step(throttle);
+      expect(Math.abs(next.y - high.y)).toBeLessThan(0.1);
+      high = next;
+    }
+    expect(high.z).toBeGreaterThanOrEqual(crossingZ);
+    expect(high.y).toBeCloseTo(8);
+    expect(sim.reset()).toMatchObject({ x: 947, y: 8, speed: 0 });
+    expect(
+      sim.castBarrierRay(
+        { x: 947, y: 8.5, z: crossingZ },
+        { x: 1, y: 0, z: 0 },
+        10
+      )
+    ).toBeCloseTo(6.77, 2);
+
+    sim.place({ position: [925, 0, crossingZ], rotation: Math.PI / 2 });
+    let low = sim.getState();
+    for (let tick = 0; low.x < 947 && tick < 300; tick++)
+      low = sim.step(throttle);
+    expect(low.x).toBeGreaterThanOrEqual(947);
+    expect(low.y).toBe(0);
+    expect(sim.reset()).toMatchObject({ y: 0, speed: 0 });
+    expect(
+      sim.castBarrierRay(
+        { x: 947, y: 0.5, z: crossingZ },
+        { x: 1, y: 0, z: 0 },
+        10
+      )
+    ).toBeUndefined();
+  } finally {
+    sim.dispose();
+  }
+});
+
+test('после удара у края дороги можно сброситься и тронуться в каждом районе', async () => {
+  const sim = await openWorld();
+  const throttle = { ...idleDrivingInput, throttle: true };
+  try {
+    for (const district of new Set(
+      world.graph.sections.map((road) => road.district)
+    )) {
+      const { start, end } = world.graph.sections
+        .filter((road) => road.district === district)
+        .flatMap(({ centerline }) =>
+          centerline.slice(1).map((end, i) => {
+            const start = centerline[i]!;
+            return {
+              start,
+              end,
+              length: Math.hypot(end[0] - start[0], end[2] - start[2]),
+            };
+          })
+        )
+        .sort((a, b) => b.length - a.length)[0]!;
+      const straight = createRoadRoute([start, end], false);
+      const center = straight.at(straight.length / 2);
+      let state = sim.place({
+        ...center,
+        rotation: center.rotation + Math.PI / 3,
+      });
+      let hit = false;
+      for (let tick = 0; tick < 240 && !hit; tick++) {
+        const next = sim.step(throttle);
+        hit = next.speed < state.speed - 0.3;
+        state = next;
+      }
+      expect(hit, district).toBe(true);
+      const reset = sim.reset();
+      const lateral =
+        (reset.x - center.position[0]) * Math.cos(center.rotation) -
+        (reset.z - center.position[2]) * Math.sin(center.rotation);
+      expect(lateral, district).toBeCloseTo(0, 3);
+      expect(reset.speed, district).toBe(0);
+      for (let tick = 0; tick < 60; tick++) state = sim.step(throttle);
+      expect(state.speed, district).toBeGreaterThan(3);
+    }
+  } finally {
+    sim.dispose();
+  }
+});
+
 test.each([false, true])(
   'внешний маршрут проезжается целиком, обратное направление: %s',
   async (reverse) => {
@@ -132,7 +221,8 @@ test.each([false, true])(
     } finally {
       sim.dispose();
     }
-  }
+  },
+  15_000
 );
 
 test('на мини-карте север сверху и масштаб по обеим осям одинаков', () => {

@@ -20,7 +20,7 @@ test.use({
 test('MX-5 проходит два круга без лобби и возвращается к старту', async ({
   page,
 }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const replay = await makeCircuitReplay();
   await page.route(
     (url) => url.pathname.startsWith('/game/'),

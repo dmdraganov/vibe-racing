@@ -3,6 +3,7 @@ import type { Circuit, RaceGate } from '../tracks/circuit.ts';
 
 interface Point {
   x: number;
+  y?: number;
   z: number;
 }
 
@@ -29,7 +30,7 @@ export type RaceState =
   | { phase: 'results'; result: RaceResult };
 
 function crossing(gate: RaceGate, previous: Point, current: Point) {
-  const [x, , z] = gate.position;
+  const [x, y, z] = gate.position;
   const nx = Math.sin(gate.rotation);
   const nz = Math.cos(gate.rotation);
   const first = (previous.x - x) * nx + (previous.z - z) * nz;
@@ -37,6 +38,9 @@ function crossing(gate: RaceGate, previous: Point, current: Point) {
   // Give the plane to the forward side, so a sample on the plane counts once.
   if (first < 0 === last < 0) return;
   const fraction = first / (first - last);
+  const startY = previous.y ?? 0;
+  const hitY = startY + ((current.y ?? 0) - startY) * fraction;
+  if (Math.abs(hitY - y) > 1) return;
   const hitX = previous.x + (current.x - previous.x) * fraction;
   const hitZ = previous.z + (current.z - previous.z) * fraction;
   if (Math.abs((hitX - x) * nz - (hitZ - z) * nx) > gate.width / 2) return;
@@ -61,9 +65,10 @@ export function createCircuitRace(
   let recovery = spawnPoints[0]!;
   let result: RaceResult;
 
-  function canStart({ x, z }: Point) {
+  function canStart({ x, y = 0, z }: Point) {
     return (
       phase === 'free-drive' &&
+      Math.abs(y - finish.position[1]) <= 1 &&
       Math.hypot(x - finish.position[0], z - finish.position[2]) <=
         rules.activationRadius
     );

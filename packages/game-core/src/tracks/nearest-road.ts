@@ -3,6 +3,7 @@ import type { DrivingAreaConfig, RoadPose } from '@game/content';
 export function nearestSafeRoadPose(
   area: DrivingAreaConfig,
   x: number,
+  y: number,
   z: number,
   yaw: number,
   clearance: number
@@ -32,8 +33,10 @@ export function nearestSafeRoadPose(
       ]) {
         if (station < 0 || station > length) continue;
         const px = start[0] + (dx * station) / length;
+        const py = start[1] + ((end[1] - start[1]) * station) / length;
         const pz = start[2] + (dz * station) / length;
-        const distance = (x - px) ** 2 + (z - pz) ** 2;
+        if (Math.abs(y - py) > 1) continue;
+        const distance = (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2;
         const tied = Math.abs(distance - closestDistance) < 1e-8;
         if (
           tied
@@ -44,7 +47,7 @@ export function nearestSafeRoadPose(
           continue;
 
         const blocked = area.barriers.some(
-          ({ position, rotation = 0, halfExtents }) => {
+          ({ position, rotation = 0, pitch = 0, halfExtents }) => {
             const rx = px - position[0];
             const rz = pz - position[2];
             const sin = Math.sin(rotation);
@@ -53,20 +56,24 @@ export function nearestSafeRoadPose(
               0,
               Math.abs(rx * cos - rz * sin) - halfExtents[0]
             );
+            const forward = rx * sin + rz * cos;
+            const vertical =
+              (py + 0.5 - position[1]) * Math.cos(pitch) +
+              forward * Math.sin(pitch);
+            if (Math.abs(vertical) > halfExtents[1] + 0.45) return false;
             const front = Math.max(
               0,
-              Math.abs(rx * sin + rz * cos) - halfExtents[2]
+              Math.abs(
+                forward * Math.cos(pitch) -
+                  (py + 0.5 - position[1]) * Math.sin(pitch)
+              ) - halfExtents[2]
             );
             return side ** 2 + front ** 2 < clearance ** 2;
           }
         );
         if (blocked) continue;
         closest = {
-          position: [
-            px,
-            start[1] + ((end[1] - start[1]) * station) / length,
-            pz,
-          ],
+          position: [px, py, pz],
           rotation,
         };
         closestDistance = distance;

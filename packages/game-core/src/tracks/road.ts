@@ -6,11 +6,12 @@ export function createRoadRoute(road: Position[], closed = true) {
   const segments = starts.map((start, index) => {
     const end = road[(index + 1) % road.length]!;
     const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
     const dz = end[2] - start[2];
     const size = Math.hypot(dx, dz);
     const offset = length;
     length += size;
-    return { start, dx, dz, offset, size, rotation: Math.atan2(dx, dz) };
+    return { start, dx, dy, dz, offset, size, rotation: Math.atan2(dx, dz) };
   });
 
   return {
@@ -22,12 +23,12 @@ export function createRoadRoute(road: Position[], closed = true) {
       const segment =
         segments.find(({ offset, size }) => wrapped < offset + size) ??
         segments.at(-1)!;
-      const { start, dx, dz, offset, size, rotation } = segment;
+      const { start, dx, dy, dz, offset, size, rotation } = segment;
       const t = (wrapped - offset) / size;
       return {
         position: [
           start[0] + dx * t + (dz / size) * lateral,
-          start[1],
+          start[1] + dy * t,
           start[2] + dz * t - (dx / size) * lateral,
         ],
         rotation,

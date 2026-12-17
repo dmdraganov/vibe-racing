@@ -24,8 +24,8 @@ export function createChaseCamera(
         ? state.yaw
         : yaw +
           Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-7 * dt));
-      target.set(state.x, 0.85, state.z);
-      offset.set(-Math.sin(yaw) * 6, 2.8 - target.y, -Math.cos(yaw) * 6);
+      target.set(state.x, state.y + 0.85, state.z);
+      offset.set(-Math.sin(yaw) * 6, 1.95, -Math.cos(yaw) * 6);
       const distance = offset.length();
       offset.scaleInPlace(1 / distance);
       const hit = castBarrierRay(target, offset, distance);

@@ -13,9 +13,11 @@ export interface RaceGate extends RoadPose {
   respawn: RoadPose;
 }
 
-export function roundCorners(corners: CircuitConfig['corners']): Position[] {
-  return corners.flatMap(({ x, z, radius }, index): Position[] => {
-    if (radius === 0) return [[x, 0, z]];
+export function roundCorners(
+  corners: readonly { x: number; z: number; radius: number; height?: number }[]
+): Position[] {
+  return corners.flatMap(({ x, z, radius, height = 0 }, index): Position[] => {
+    if (radius === 0) return [[x, height, z]];
     const previous = corners[(index + corners.length - 1) % corners.length]!;
     const next = corners[(index + 1) % corners.length]!;
     const before = Math.hypot(x - previous.x, z - previous.z);
@@ -34,19 +36,26 @@ export function roundCorners(corners: CircuitConfig['corners']): Position[] {
     const steps = Math.ceil(Math.abs(angle) / (Math.PI / 24));
     return Array.from({ length: steps + 1 }, (_, step) => {
       const phase = initial + (angle * step) / steps;
-      return [cx + radius * Math.cos(phase), 0, cz + radius * Math.sin(phase)];
+      return [
+        cx + radius * Math.cos(phase),
+        height,
+        cz + radius * Math.sin(phase),
+      ];
     });
   });
 }
 
 export function roadBarrier(
-  [x, , z]: Position,
-  [nextX, , nextZ]: Position
+  [x, y, z]: Position,
+  [nextX, nextY, nextZ]: Position
 ): TrackCollider {
+  const horizontal = Math.hypot(nextX - x, nextZ - z);
+  const rise = nextY - y;
   return {
-    position: [(x + nextX) / 2, 0.55, (z + nextZ) / 2],
-    halfExtents: [0.23, 0.55, Math.hypot(nextX - x, nextZ - z) / 2 + 0.06],
+    position: [(x + nextX) / 2, (y + nextY) / 2 + 0.55, (z + nextZ) / 2],
+    halfExtents: [0.23, 0.55, Math.hypot(horizontal, rise) / 2 + 0.06],
     rotation: Math.atan2(nextX - x, nextZ - z),
+    pitch: -Math.atan2(rise, horizontal),
   };
 }
 
