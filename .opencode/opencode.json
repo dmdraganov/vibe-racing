@@ -4,11 +4,11 @@
     "servers": {
       "sculta": {
         "type": "local",
-        "command": ["npx", "-y", "-p", "sculta-3d", "sculta-mcp"]
+        "command": ["npx", "--no-install", "sculta-mcp"]
       },
       "hullyeah": {
         "type": "local",
-        "command": ["npx", "-y", "-p", "hullyeah-3d", "hullyeah-3d-mcp"]
+        "command": ["npx", "--no-install", "hullyeah-mcp"]
       }
     }
   }

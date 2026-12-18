@@ -5,3 +5,7 @@ args = ["--no-install", "sculta-mcp"]
 [mcp_servers.hullyeah]
 command = "npx"
 args = ["--no-install", "hullyeah-mcp"]
+
+[mcp_servers.context7-local]
+command = "node"
+args = ["--env-file-if-exists=.env", "./node_modules/@upstash/context7-mcp/dist/index.js"]
