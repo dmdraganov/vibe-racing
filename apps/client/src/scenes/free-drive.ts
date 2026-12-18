@@ -1,5 +1,18 @@
 import { content, settings } from '@game/content';
-import { buildRoadWorld, createCircuitRace, createFreeDrive } from '@game/core';
+import {
+  buildRoadWorld,
+  createCircuitRace,
+  createFreeDrive,
+  createWeatherSchedule,
+  advanceWeather,
+  environmentAt,
+} from '@game/core';
+import { drivingAudio } from '../game/audio/driving-audio.ts';
+import {
+  applyQuality,
+  preferences,
+  preferencesDialog,
+} from '../ui/preferences.ts';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
@@ -11,7 +24,8 @@ import type {} from './drive-observer.ts';
 export async function showFreeDrive(
   screen: HTMLElement,
   mode: 'practice' | 'time-trial',
-  onExit: () => void
+  onExit: () => void,
+  audio: AudioContext | undefined
 ) {
   const track = content.circuits['bay-circuit'];
   const circuit = buildRoadWorld(content.worlds['afterlight-bay'], track);
@@ -64,7 +78,19 @@ export async function showFreeDrive(
   );
   const events = new AbortController();
   const { signal } = events;
-  const tick = 1 / settings.physics.tickRate;
+  applyQuality(engine, signal);
+  const sound = drivingAudio(audio, signal);
+  const { tickRate } = settings.physics;
+  const tick = 1 / tickRate;
+  const random = import.meta.env.DEV ? window.weatherRandom : undefined;
+  const weather = createWeatherSchedule(settings.environment, tickRate, random);
+  let worldTick = 0;
+  let environment = environmentAt(
+    worldTick,
+    weather,
+    settings.environment,
+    tickRate
+  );
   let accrued = 0;
   let current = sim.getState();
   let previous = current;
@@ -107,6 +133,7 @@ export async function showFreeDrive(
     paused = value;
     keyboard.setEnabled(!paused);
     if (paused) {
+      sound?.silence();
       abandonButton.hidden =
         race.phase !== 'racing' && race.phase !== 'countdown';
       pauseMenu.showModal();
@@ -118,11 +145,29 @@ export async function showFreeDrive(
 
   function frame() {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
+    let impact = 0;
     if (!paused && race.phase !== 'results') {
       accrued += dt;
       while (accrued >= tick) {
+        worldTick++;
+        advanceWeather(
+          weather,
+          worldTick,
+          settings.environment,
+          tickRate,
+          random
+        );
+        environment = environmentAt(
+          worldTick,
+          weather,
+          settings.environment,
+          tickRate
+        );
         previous = current;
-        if (race.phase !== 'countdown') current = sim.step(keyboard.input);
+        if (race.phase !== 'countdown') {
+          current = sim.step(keyboard.input, environment.grip);
+          impact = Math.max(impact, sim.impactSpeed);
+        }
         race.step(previous, current);
         accrued -= tick;
         if (race.getState().phase === 'results') {
@@ -132,8 +177,9 @@ export async function showFreeDrive(
       }
     }
     const alpha = accrued / tick;
+    const snapshot = sim.snapshot();
     const pose = {
-      ...current,
+      ...snapshot,
       x: previous.x + (current.x - previous.x) * alpha,
       y: previous.y + (current.y - previous.y) * alpha,
       z: previous.z + (current.z - previous.z) * alpha,
@@ -154,7 +200,25 @@ export async function showFreeDrive(
     nitro.value = current.nitro;
     nitro.classList.toggle('active', current.nitroActive);
     const state = race.getState();
-    hud.update(state, pose, race.canStart(current));
+    hud.update(state, pose, race.canStart(current), environment.hour);
+    const preview = import.meta.env.DEV ? window.previewLight : undefined;
+    render.updateEnvironment(
+      preview?.hour ?? environment.hour,
+      preview?.wetness ?? environment.wetness,
+      paused || state.phase === 'results' ? 0 : dt,
+      preferences.quality,
+      [pose],
+      preview?.particles
+    );
+    sound?.update(
+      snapshot,
+      keyboard.input.throttle,
+      impact,
+      environment.wetness,
+      state,
+      state.phase === 'results' ? state.result.status : undefined,
+      paused
+    );
     render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
     if (state.phase === 'results' && !results.open) {
       keyboard.setEnabled(false);
@@ -196,6 +260,7 @@ export async function showFreeDrive(
   window.addEventListener(
     'keydown',
     (event) => {
+      if (preferencesDialog.open) return;
       if (event.code === 'Escape' && !results.open) {
         event.preventDefault();
         if (!event.repeat) setPaused(!paused);

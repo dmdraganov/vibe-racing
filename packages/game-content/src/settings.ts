@@ -6,10 +6,27 @@ export interface PhysicsSettings {
   gravity: number;
 }
 
+export interface EnvironmentSettings {
+  initialHour: number;
+  secondsPerHour: number;
+  minHoldSeconds: number;
+  maxHoldSeconds: number;
+  transitionSeconds: number;
+  rainGrip: number;
+}
+
 export const settings = {
-  contentVersion: 6,
+  contentVersion: 7,
   maxPlayers: 4,
   physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,
+  environment: {
+    initialHour: 12,
+    secondsPerHour: 60,
+    minHoldSeconds: 120,
+    maxHoldSeconds: 240,
+    transitionSeconds: 20,
+    rainGrip: 0.82,
+  } satisfies EnvironmentSettings,
   race: {
     activationRadius: 15,
     countdownSeconds: 3,

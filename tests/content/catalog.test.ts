@@ -28,6 +28,18 @@ test('трассы ссылаются на покрытия и вмещают в
   }
 });
 
+test('длительности погоды и времени суток положительны, дождь снижает сцепление', () => {
+  const config = settings.environment;
+  expect(config.initialHour).toBeGreaterThanOrEqual(0);
+  expect(config.initialHour).toBeLessThan(24);
+  expect(config.secondsPerHour).toBeGreaterThan(0);
+  expect(config.minHoldSeconds).toBeGreaterThan(0);
+  expect(config.maxHoldSeconds).toBeGreaterThanOrEqual(config.minHoldSeconds);
+  expect(config.transitionSeconds).toBeGreaterThan(0);
+  expect(config.rainGrip).toBeGreaterThan(0);
+  expect(config.rainGrip).toBeLessThan(1);
+});
+
 test('физические параметры машин и покрытий положительны', () => {
   for (const vehicle of Object.values(content.vehicles)) {
     for (const value of Object.values(vehicle.physics)) {

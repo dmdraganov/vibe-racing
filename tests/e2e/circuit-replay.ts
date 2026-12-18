@@ -1,20 +1,34 @@
 import { content, settings } from '@game/content';
 import {
+  advanceWeather,
   buildRoadWorld,
   createCircuitRace,
   createFreeDrive,
+  createWeatherSchedule,
+  environmentAt,
   type DrivingInput,
 } from '@game/core';
 
 const config = content.circuits['bay-circuit'];
 const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
 export const replayTicksPerFrame = 6;
+export const replayWeatherRandom = () => 0;
 
 // Generate a keyboard replay with a geometric target ahead of the car.
 // The browser plays the inputs back through its normal keyboard handler.
-export async function makeCircuitReplay(gridIndex = 0, reset = true) {
-  const { physics, nitro } = settings;
+export async function makeCircuitReplay(
+  gridIndex = 0,
+  reset = true,
+  startTick = settings.race.countdownSeconds * settings.physics.tickRate
+) {
+  const { physics, nitro, environment } = settings;
   const { tickRate } = physics;
+  const weather = createWeatherSchedule(
+    environment,
+    tickRate,
+    replayWeatherRandom
+  );
+  let roomTick = startTick;
   const drive = await createFreeDrive(
     physics,
     circuit.area,
@@ -78,7 +92,20 @@ export async function makeCircuitReplay(gridIndex = 0, reset = true) {
       frames.push(input);
       for (let tick = 0; tick < replayTicksPerFrame; tick++) {
         const previous = state;
-        state = drive.step(input);
+        advanceWeather(
+          weather,
+          ++roomTick,
+          environment,
+          tickRate,
+          replayWeatherRandom
+        );
+        const { grip } = environmentAt(
+          roomTick,
+          weather,
+          environment,
+          tickRate
+        );
+        state = drive.step(input, grip);
         race.step(previous, state);
       }
     }

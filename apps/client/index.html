@@ -34,7 +34,10 @@
           <button type="submit" id="join-room">Войти</button>
           <output id="online-status" hidden></output>
         </form>
-        <output id="lobby-status">Подключение к лобби…</output>
+        <div class="menu-footer">
+          <output id="lobby-status">Подключение к лобби…</output>
+          <button type="button" aria-controls="preferences">Настройки</button>
+        </div>
         <p id="drive-error" role="alert" hidden>
           Не удалось запустить 3D-сцену. Проверьте поддержку WebGL и попробуйте
           снова.
@@ -55,7 +58,7 @@
         <header class="drive-header">
           <div class="location">
             <h2 id="drive-location">Afterlight Bay</h2>
-            <p>Mazda MX-5 NA</p>
+            <p>Mazda MX-5 NA · <time id="world-clock"></time></p>
           </div>
           <section
             class="race-hud"
@@ -135,6 +138,7 @@
           <button type="button" id="abandon-race" hidden>
             Отказаться от заезда
           </button>
+          <button type="button" aria-controls="preferences">Настройки</button>
           <button type="button" id="exit-drive">Главное меню</button>
         </dialog>
         <dialog id="race-results" aria-labelledby="results-title">
@@ -183,6 +187,52 @@
           <button type="button" id="online-exit">Главное меню</button>
         </dialog>
       </section>
+      <dialog id="preferences" aria-labelledby="preferences-title">
+        <form method="dialog">
+          <h2 id="preferences-title">Настройки</h2>
+          <fieldset>
+            <legend>Графика</legend>
+            <div class="quality">
+              <label
+                ><input type="radio" name="quality" value="low" />Низкая</label
+              >
+              <label
+                ><input
+                  type="radio"
+                  name="quality"
+                  value="medium"
+                />Средняя</label
+              >
+              <label
+                ><input
+                  type="radio"
+                  name="quality"
+                  value="high"
+                />Высокая</label
+              >
+            </div>
+            <p id="quality-summary"></p>
+          </fieldset>
+          <fieldset>
+            <legend>Звук</legend>
+            <div class="volumes">
+              <label for="master">Общая</label>
+              <input type="range" id="master" min="0" max="100" />
+              <output for="master"></output>
+              <label for="effects">Эффекты</label>
+              <input type="range" id="effects" min="0" max="100" />
+              <output for="effects"></output>
+              <label for="music">Музыка</label>
+              <input type="range" id="music" min="0" max="100" />
+              <output for="music"></output>
+            </div>
+            <label class="mute"
+              ><input id="muted" type="checkbox" /> Без звука</label
+            >
+          </fieldset>
+          <button class="primary">Готово</button>
+        </form>
+      </dialog>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

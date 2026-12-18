@@ -60,6 +60,7 @@ export async function createFreeDrive(
   const roadHeight = createRoadHeight(area.roadGraph);
   let yaw = area.spawn.rotation;
   let nitroActive = false;
+  let impactSpeed = 0;
 
   for (const {
     position: [x, y, z],
@@ -90,6 +91,7 @@ export async function createFreeDrive(
   );
 
   function place(pose: RoadPose) {
+    impactSpeed = 0;
     const [x, y, z] = pose.position;
     yaw = pose.rotation;
     body.setTranslation({ x, y: y + 0.5, z }, true);
@@ -118,6 +120,9 @@ export async function createFreeDrive(
   world.step();
   return {
     getState,
+    get impactSpeed() {
+      return impactSpeed;
+    },
     snapshot(): DriveSnapshot {
       const { x, z } = body.linvel();
       return {
@@ -128,6 +133,7 @@ export async function createFreeDrive(
       };
     },
     restore(state: DriveSnapshot) {
+      impactSpeed = 0;
       yaw = state.yaw;
       nitroActive = state.nitroActive;
       driver.restore(state);
@@ -141,13 +147,18 @@ export async function createFreeDrive(
       if (refillNitro) driver.refillNitro();
       return getState();
     },
-    step(input: DrivingInput) {
-      const next = driver.step(input, body.linvel(), yaw, dt);
+    step(input: DrivingInput, weatherGrip = 1) {
+      const next = driver.step(input, body.linvel(), yaw, dt, weatherGrip);
       yaw = next.yaw;
       nitroActive = next.nitroActive;
       body.setRotation(roadRotation(yaw), true);
       body.setLinvel({ ...next.velocity, y: 0 }, true);
       world.step();
+      const actual = body.linvel();
+      impactSpeed = Math.hypot(
+        actual.x - next.velocity.x,
+        actual.z - next.velocity.z
+      );
       const { x, y, z } = body.translation();
       const height = roadHeight(x, y - 0.5, z) + 0.5;
       if (height !== y) body.setTranslation({ x, y: height, z }, true);

@@ -1,6 +1,6 @@
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import type { RoadWorld } from '@game/core';
+import { createRoadRoute, type RoadWorld } from '@game/core';
 import type { PlaceBox, Finish } from './bay-environment.ts';
 import { surface } from './bay-surfaces.ts';
 
@@ -22,8 +22,6 @@ export function addStartStraight(
   });
   const light = material('warm LED', '#ffddac');
   light.emissiveColor = Color3.FromHexString('#ffbc68');
-  const shade = material('cast shadow', '#11112b');
-  shade.alpha = 0.36;
   const length =
     world.area.road.find(([px, , pz]) => px === x && pz > z)![2] - z;
   const mid = z + length / 2;
@@ -133,16 +131,6 @@ export function addStartStraight(
         [1.24, 0.085, 0.37],
         light
       );
-      if (side === -1) {
-        box(
-          'lamp shadow',
-          [x - 2, 0.026, at - 8],
-          [0.16, 0.002, 15],
-          shade,
-          undefined,
-          -0.67
-        );
-      }
       if (d < 100 || d > length - 80) {
         box('pennant', [pole + side * 0.54, 5.55, at], [1, 2.9, 0.07], steel);
         for (const [i, paint] of sunset.entries())
@@ -158,13 +146,42 @@ export function addStartStraight(
       }
     }
   }
-  box(
-    'parapet shadow',
-    [x - half + 1.08, 0.021, mid],
-    [1.68, 0.002, length],
-    shade
+  // Continue just the lighting along the circuit and the connecting road.
+  function lamps(axis: typeof world.route, start: number, end: number) {
+    for (let d = start; d < end; d += 32) {
+      if (
+        axis === world.route &&
+        world.junctionStations.some((s) => Math.abs(d - s) < half + 2)
+      )
+        continue;
+      for (const side of [-1, 1]) {
+        const {
+          position: [px, y, pz],
+          rotation,
+        } = axis.at(d, side * (half + 0.64));
+        box('street pole', [px, y + 3.8, pz], [0.15, 7.6, 0.15], steel);
+        box(
+          'street LED',
+          [
+            px - side * Math.cos(rotation),
+            y + 7.6,
+            pz + side * Math.sin(rotation),
+          ],
+          [2.12, 0.15, 0.37],
+          light,
+          undefined,
+          rotation
+        );
+      }
+    }
+  }
+  lamps(
+    world.route,
+    11 + Math.ceil((length - 11) / 32) * 32,
+    world.route.length - 36
   );
-  box('bridge shadow', [x + 3.1, 0.024, z - 11], [7.2, 0.002, 2.3], shade);
+  const link = createRoadRoute(world.linkRoad, false);
+  lamps(link, 43, link.length - 12);
   box('start gantry', [x, 5.45, z], [2 * half + 3.1, 1.35, 1.75], steel);
   box('start floodlight', [x, 4.76, z - 0.8], [2 * half, 0.08, 0.13], light);
   const tileSize = half / 12;

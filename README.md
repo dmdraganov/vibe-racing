@@ -8,6 +8,8 @@
 
 Управление — WASD или стрелки, ручник — Space, нитро — Shift, сброс — R. Esc ставит одиночную игру на паузу и открывает меню в онлайне.
 
+В «Настройках» главного меню и меню Esc можно выбрать качество графики, отрегулировать общую громкость, эффекты и музыку или отключить звук. Выбор сохраняется в браузере. В новой сессии полдень, сутки длятся 24 минуты. Когда асфальт намокает, начинай тормозить раньше. В комнате у всех игроков одинаковые время и погода.
+
 ### Одиночная игра
 
 Без игрового сервера запусти `npm run dev -w @game/client`. «Свободная езда» открывает Afterlight Bay у стартовой арки (клетчатый флаг на мини-карте). «Заезд на время» сразу запускает два круга Bay Circuit на Mazda MX-5 NA; тот же заезд можно начать клавишей E у арки. После финиша «Продолжить езду» возвращает к арке.
@@ -21,8 +23,9 @@
 ## Проверки и сборка
 
 - Проверки: `npm run lint`, `npm run typecheck`, `npm test` (Vitest).
-- E2E: один раз `npx playwright install chromium --only-shell`, затем `npm run test:e2e` (Playwright). Переменная `E2E_OFFLINE=1` запускает сценарии одиночной игры с одним Vite. Тестовые порты настраиваются через `E2E_CLIENT_PORT` и `E2E_SERVER_PORT`.
+- E2E: один раз `npx playwright install chromium --only-shell`, затем `npm run test:e2e` (Playwright). Для запуска основных сценариев с GPU на Linux — `E2E_BAY_GPU=1 npm run test:e2e`. Переменная `E2E_OFFLINE=1` запускает сценарии одиночной игры с одним Vite. Тестовые порты настраиваются через `E2E_CLIENT_PORT` и `E2E_SERVER_PORT`.
 - Приёмка в реальном времени: `E2E_ROOM_ACCEPTANCE=1 npm run test:e2e -- room-acceptance --workers=1` для матрицы комнат; `E2E_OFFLINE=1 E2E_WORLD_ACCEPTANCE=1 npm run test:e2e -- world-acceptance --workers=1` для поездки через пять районов. Для сохранения замеров и кадров выбирай `--reporter=html`.
+- Свет и погода: `E2E_OFFLINE=1 E2E_LIGHTING=1 npm run test:e2e -- bay-circuit --workers=1` сохраняет кадры с заданным освещением при повторе ввода. `E2E_FOUR_CARS=1 npm run test:e2e -- four-cars --workers=1` измеряет частоту кадров в дождь с четырьмя локальными клиентами на GPU. Запускай эти сценарии отдельно.
 - Сборка: `npm run build` проверяет типы и собирает клиент. `npm start` запускает сервер и раздаёт сборку на `:2567`.
 - Docker: `docker compose up --build` — игра на `:2567`; `docker compose --profile db up --build` дополнительно запускает PostgreSQL.
 

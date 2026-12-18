@@ -3,24 +3,35 @@ import { expect, test } from '@playwright/test';
 import { settings } from '@game/content';
 import type { DrivingInput } from '@game/core';
 import { makeCircuitReplay, replayTicksPerFrame } from './circuit-replay.ts';
+import type {} from '../../apps/client/src/scenes/drive-observer.ts';
+
+const lighting = process.env.E2E_LIGHTING === '1';
 
 declare global {
   interface Window {
-    advanceGameFrame(): void;
+    advanceGameFrame(redraw?: boolean): void;
   }
 }
 
 test.use({
-  viewport: { width: 800, height: 500 },
-  launchOptions: {
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
+  viewport: lighting
+    ? { width: 1600, height: 900 }
+    : { width: 800, height: 500 },
 });
 
 test('MX-5 проходит два круга без лобби и возвращается к старту', async ({
   page,
 }, testInfo) => {
   test.setTimeout(240_000);
+  const renderingErrors: string[] = [];
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      /Unable to compile effect|SHADER ERROR/.test(message.text())
+    ) {
+      renderingErrors.push(message.text().slice(0, 200));
+    }
+  });
   const replay = await makeCircuitReplay();
   await page.route(
     (url) => url.pathname.startsWith('/game/'),
@@ -29,6 +40,7 @@ test('MX-5 проходит два круга без лобби и возвра�
   const frameMs = (1000 * replayTicksPerFrame) / settings.physics.tickRate;
   // Drive the browser's real render loop with a deterministic clock.
   await page.addInitScript((delta) => {
+    window.weatherRandom = () => 0;
     let ms = Math.ceil(performance.now());
     let id = 0;
     const callbacks = new Map<number, FrameRequestCallback>();
@@ -38,8 +50,8 @@ test('MX-5 проходит два круга без лобби и возвра�
       return id;
     };
     window.cancelAnimationFrame = (handle) => void callbacks.delete(handle);
-    window.advanceGameFrame = () => {
-      ms += delta;
+    window.advanceGameFrame = (redraw = false) => {
+      if (!redraw) ms += delta;
       const current = [...callbacks];
       callbacks.clear();
       for (const [, callback] of current) callback(ms);
@@ -97,7 +109,9 @@ test('MX-5 проходит два круга без лобби и возвра�
   await expect(page.locator('#race-penalty')).toHaveText('+0.000 с');
   await page.keyboard.press('Escape');
   await expect(pause).toBeVisible();
+  const worldTime = await page.locator('#world-clock').textContent();
   await advance(40);
+  await expect(page.locator('#world-clock')).toHaveText(worldTime!);
   await expect(message).toHaveText('3');
   await page.keyboard.press('Escape');
   await page.keyboard.up('ArrowUp');
@@ -114,8 +128,74 @@ test('MX-5 проходит два круга без лобби и возвра�
 
   // Each chunk yields to the browser between batches of WebGL commands.
   const batchSize = 100;
+  // Only the presentation is overridden; the replay retains the original grip.
+  const views = lighting
+    ? [
+        {
+          index: 100,
+          name: 'sunset',
+          hour: 17.75,
+          wetness: 0,
+          particles: true,
+        },
+        {
+          index: 500,
+          name: 'city-rain',
+          hour: 13,
+          wetness: 1,
+          particles: true,
+        },
+        {
+          index: 800,
+          name: 'port-night',
+          hour: 23,
+          wetness: 0,
+          particles: true,
+        },
+      ]
+    : [];
+  const capture = async (name: string) => {
+    const path = testInfo.outputPath(`${name}.jpg`);
+    await page.screenshot({ path, quality: 94 });
+    await testInfo.attach(name, { path });
+  };
   for (let index = 0; index < replay.frames.length; index += batchSize) {
-    await runReplay(replay.frames.slice(index, index + batchSize));
+    const sample = views.find((view) => view.index === index);
+    if (sample)
+      await page.evaluate((value) => {
+        window.previewLight = value;
+      }, sample);
+    const batch = replay.frames.slice(index, index + batchSize);
+    if (lighting && index === 0) {
+      await runReplay(batch.slice(0, 70));
+      for (const [name, hour, wetness] of [
+        ['day', 12, 0],
+        ['sunset', 17.4, 0],
+        ['night', 23, 0],
+        ['rain', 14, 1],
+      ] as const) {
+        await page.evaluate(
+          ({ hour, wetness }) => {
+            window.previewLight = { hour, wetness, particles: true };
+            window.advanceGameFrame(true);
+            window.advanceGameFrame(true);
+          },
+          { hour, wetness }
+        );
+        await capture(`start-${name}`);
+      }
+      await runReplay(batch.slice(70));
+    } else await runReplay(batch);
+    if (sample) {
+      await capture(sample.name);
+      if (index === 500) {
+        await page.evaluate(() => {
+          window.previewLight!.particles = false;
+          window.advanceGameFrame(true);
+        });
+        await capture('wet-road');
+      }
+    }
     if (index === 100) {
       await expect(page.locator('#course-distance')).toContainText('м');
       const path = testInfo.outputPath('bay-circuit.png');
@@ -155,6 +235,7 @@ test('MX-5 проходит два круга без лобби и возвра�
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Отказаться от заезда' }).click();
   await advance(1);
+  expect(renderingErrors).toEqual([]);
   await expect(
     page.getByRole('button', { name: 'Начать заезд' })
   ).toBeVisible();

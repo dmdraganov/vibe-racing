@@ -49,11 +49,21 @@ export const RaceResultState = schema(
   'RaceResultState'
 );
 
+const WeatherState = schema(
+  {
+    startTick: t.uint32().default(0),
+    durationTicks: t.uint32().default(1),
+    toRain: t.boolean().default(true),
+  },
+  'WeatherState'
+);
+
 export const RaceRoomState = schema(
   {
     hostId: t.string().default(''),
     phase: t.string().default('free-drive'),
     tick: t.uint32().default(0),
+    weather: t.ref(WeatherState).default(() => new WeatherState()),
     raceId: t.uint32().default(0),
     elapsedSeconds: t.float64().default(0),
     remainingSeconds: t.float64().default(0),

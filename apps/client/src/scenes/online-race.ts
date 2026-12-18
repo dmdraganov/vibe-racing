@@ -1,6 +1,17 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { content, settings } from '@game/content';
-import { buildRoadWorld, createFreeDrive, type RaceState } from '@game/core';
+import {
+  buildRoadWorld,
+  createFreeDrive,
+  environmentAt,
+  type RaceState,
+} from '@game/core';
+import { drivingAudio } from '../game/audio/driving-audio.ts';
+import {
+  applyQuality,
+  preferences,
+  preferencesDialog,
+} from '../ui/preferences.ts';
 import { raceMessages, type RaceRoomSnapshot } from '@game/protocol';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
@@ -21,7 +32,8 @@ const tickRate = settings.physics.tickRate;
 export async function showOnlineRace(
   screen: HTMLElement,
   room: RaceConnection,
-  onExit: (message?: string) => void
+  onExit: (message?: string) => void,
+  audio: AudioContext | undefined
 ) {
   const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
   const vehicle = content.vehicles.mx5;
@@ -77,6 +89,8 @@ export async function showOnlineRace(
   const nitro = screen.querySelector('meter')!;
   const events = new AbortController();
   const { signal } = events;
+  applyQuality(engine, signal);
+  const sound = drivingAudio(audio, signal);
   const resize = new ResizeObserver(() => engine.resize());
   const rivals = new Map<
     string,
@@ -100,6 +114,7 @@ export async function showOnlineRace(
   let focused = document.hasFocus() && !document.hidden;
   let roster = '';
   let shownRace = 0;
+  let outcome: 'finished' | 'dnf' | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   function local() {
@@ -126,6 +141,8 @@ export async function showOnlineRace(
     if (!state.results.length || shownRace === state.raceId) return;
     shownRace = state.raceId;
     const rows = [...state.results].map((result) => {
+      if (result.playerId === localId)
+        outcome = result.place ? 'finished' : 'dnf';
       const row = document.createElement('tr');
       const values = [
         result.place ? String(result.place) : 'DNF',
@@ -140,6 +157,7 @@ export async function showOnlineRace(
       return row;
     });
     results.querySelector('tbody')!.replaceChildren(...rows);
+    preferencesDialog.close();
     menu.close();
     results.showModal();
   }
@@ -148,7 +166,7 @@ export async function showOnlineRace(
     const now = performance.now();
     const player = state.players.get(localId);
     if (!player) return;
-    prediction.reconcile(player);
+    prediction.reconcile(player, state.tick, state.weather);
     const names: string[] = [];
     for (const [id, other] of state.players) {
       const host = id === state.hostId ? ' · хост' : '';
@@ -199,6 +217,7 @@ export async function showOnlineRace(
       );
     }
     if (player.status === 'results') showResults(state);
+    else outcome = player.status === 'waiting' ? 'finished' : undefined;
     syncKeyboard();
   }
 
@@ -226,17 +245,26 @@ export async function showOnlineRace(
 
   function frame() {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
+    let impact = 0;
     if (keyboardEnabled) {
       accrued += dt;
       while (accrued >= 1 / tickRate) {
         prediction.step(keyboard.input);
+        impact = Math.max(impact, drive.impactSpeed);
         accrued -= 1 / tickRate;
       }
     } else {
       accrued = 0;
     }
     const now = performance.now();
+    const environment = environmentAt(
+      room.state.tick,
+      room.state.weather,
+      settings.environment,
+      tickRate
+    );
     const { pose, snap } = prediction.sample(dt);
+    const snapshot = drive.snapshot();
     if (snap || pose.speed > 0.02) lastMotion = now;
     updateRoadster(
       car,
@@ -246,18 +274,20 @@ export async function showOnlineRace(
     );
     camera.update(pose, dt, snap);
     const markers = [];
-    for (const [id, { car: model, path, color, braking }] of rivals) {
+    for (const [id, { car: model, path, color, braking, speed }] of rivals) {
       const other = path.sample(now);
-      if (!other) continue;
+      const remote = room.state.players.get(id)?.car;
+      if (!other || !remote) continue;
       if (other.x !== model.position.x || other.z !== model.position.z)
         lastMotion = now;
-      updateRoadster(
-        model,
-        other,
-        braking,
-        room.state.players.get(id)?.car.steering ?? 0
-      );
-      markers.push({ ...other, color });
+      updateRoadster(model, other, braking, remote.steering);
+      markers.push({
+        ...other,
+        color,
+        speed,
+        velocityX: remote.velocityX,
+        velocityZ: remote.velocityZ,
+      });
     }
     map.draw(pose, markers);
     const speed = String(Math.round(pose.speed * 3.6));
@@ -267,7 +297,16 @@ export async function showOnlineRace(
     nitro.classList.toggle('active', pose.nitroActive);
     const state = displayState();
     const ready = room.state.canStart && localId === room.state.hostId;
-    hud.update(state, pose, ready && !menu.open);
+    hud.update(state, pose, ready && !menu.open, environment.hour);
+    sound?.update(
+      snapshot,
+      keyboard.input.throttle,
+      impact,
+      environment.wetness,
+      state,
+      outcome,
+      !focused || menu.open
+    );
     render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
     const rank = local()?.position ?? 0;
     position.hidden = state.phase !== 'racing' || !rank;
@@ -292,8 +331,20 @@ export async function showOnlineRace(
     const roomMessage = find('room-message');
     if (roomMessage.textContent !== message) roomMessage.textContent = message;
     // Keep input, prediction and the HUD live when the whole grid is parked.
-    if (now - lastMotion > 750 && now - lastRender < 250) return;
+    if (
+      !environment.wetness &&
+      now - lastMotion > 750 &&
+      now - lastRender < 250
+    )
+      return;
     lastRender = now;
+    render.updateEnvironment(
+      environment.hour,
+      environment.wetness,
+      dt,
+      preferences.quality,
+      [{ ...snapshot, ...pose }, ...markers]
+    );
     scene.render();
 
     const projection = scene.getTransformMatrix();
@@ -341,6 +392,7 @@ export async function showOnlineRace(
     resize.disconnect();
     map.dispose();
     clearTimeout(copyTimer);
+    preferencesDialog.close();
     results.close();
     menu.close();
     labels.replaceChildren();
@@ -491,6 +543,12 @@ export async function showOnlineRace(
         status: connected ? (local()?.status ?? 'connecting') : 'disconnected',
         tick: room.state.tick,
         elapsedSeconds: room.state.elapsedSeconds,
+        environment: environmentAt(
+          room.state.tick,
+          room.state.weather,
+          settings.environment,
+          tickRate
+        ),
       }),
       () => new Promise((resolve) => room.ping(resolve))
     );

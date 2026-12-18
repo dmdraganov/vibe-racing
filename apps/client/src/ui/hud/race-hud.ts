@@ -18,6 +18,7 @@ export function createRaceHud(
 ) {
   const find = (id: string) => screen.querySelector<HTMLElement>(`#${id}`)!;
   const hud = find('race-hud');
+  const clock = find('world-clock');
   const time = find('race-time');
   const lap = find('race-lap');
   const gates = find('race-gates');
@@ -34,7 +35,8 @@ export function createRaceHud(
   }
 
   return {
-    update(state: RaceState, car: DriveState, ready: boolean) {
+    update(state: RaceState, car: DriveState, ready: boolean, hour: number) {
+      write(clock, formatTime(hour * 60).slice(0, 5));
       hud.hidden = state.phase === 'free-drive' || state.phase === 'results';
       guide.hidden = state.phase !== 'racing';
       start.hidden = !ready;

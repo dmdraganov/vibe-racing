@@ -1,9 +1,7 @@
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
-import { Color3 } from '@babylonjs/core/Maths/math.color.js';
-import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 
 // Bake once per scene; identical grain and clouds for every player.
@@ -93,86 +91,126 @@ export function waterSurface(scene: Scene) {
   return map;
 }
 
-export function addSunset(scene: Scene, sky: StandardMaterial) {
-  sky.disableLighting = true;
-  sky.emissiveColor = Color3.White();
-  sky.backFaceCulling = false;
-  sky.fogEnabled = false;
-  sky.diffuseTexture = surface(scene, 'sunset panorama', 4096, 1024, (ctx) => {
-    const random = noise(829);
-    const gradient = ctx.createLinearGradient(0, 0, 0, 800);
-    gradient.addColorStop(0, '#403a75');
-    gradient.addColorStop(0.54, '#7867ae');
-    gradient.addColorStop(0.77, '#cf88a8');
-    gradient.addColorStop(0.91, '#ffb08d');
-    gradient.addColorStop(0.96, '#ffdbab');
-    gradient.addColorStop(1, '#d99ba0');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 4096, 1024);
-    const glow = ctx.createRadialGradient(1710, 695, 22, 1710, 695, 320);
-    glow.addColorStop(0, '#fff7b9');
-    glow.addColorStop(0.28, '#ffbf7299');
-    glow.addColorStop(1, '#ff8b6700');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 4096, 1024);
-    ctx.fillStyle = '#fffde2';
-    ctx.beginPath();
-    ctx.arc(1710, 695, 26, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 85; i++) {
-      const x = random() * 4096,
-        y = 440 + random() * 304;
-      const scale = (770 - y) / 220;
-      for (let j = 0; j < 14; j++) {
-        const dx = (random() - 0.5) * 225 * scale;
-        ctx.fillStyle = j < 4 ? '#ffe4b83a' : '#854a871c';
-        ctx.beginPath();
-        ctx.ellipse(
-          x + dx,
-          y - random() * 12 * scale,
-          8 + random() * 75 * scale,
-          1 + random() * 6 * scale,
-          -0.025,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
-    }
-    for (let layer = 0; layer < 2; layer++) {
-      ctx.fillStyle = layer ? '#be8699' : '#da9598';
-      ctx.beginPath();
-      ctx.moveTo(0, 790);
-      for (let x = 0; x <= 4100; x += 10) {
-        const height =
-          (0.5 + 0.5 * Math.sin(x * 0.019 + layer * 2)) *
-          (18 + 9 * Math.sin(x * 0.043) + random() * 6);
-        ctx.lineTo(x, 770 - height * (layer ? 0.57 : 1));
-      }
-      ctx.lineTo(4100, 790);
-      ctx.fill();
+// Separate maps keep lamp pools and wet highlights independent of rain particles.
+export function roadLighting(scene: Scene) {
+  const lamps = surface(scene, 'sodium pools', 256, 512, (ctx) => {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 256, 512);
+    for (const x of [30, 226]) {
+      ctx.setTransform(1, 0, 0, 1.42, x, 256);
+      const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 148);
+      pool.addColorStop(0, '#ffb363');
+      pool.addColorStop(0.52, '#955126');
+      pool.addColorStop(1, '#00000000');
+      ctx.fillStyle = pool;
+      ctx.fillRect(-148, -148, 296, 296);
     }
   });
-  // Wrap the horizon around the camera, keeping the sun at a fixed bearing.
-  const dome = new Mesh('bay sky', scene);
-  const vertices = new VertexData();
-  const positions: number[] = [],
-    indices: number[] = [],
-    uvs: number[] = [];
-  for (let i = 0; i <= 96; i++) {
-    const angle = (i / 96 - 0.5) * 2 * Math.PI;
-    const x = 400 * Math.sin(angle),
-      z = 400 * Math.cos(angle);
-    positions.push(x, -157, z, x, 471, z);
-    uvs.push(i / 96, 0, i / 96, 1);
-    const k = 2 * i;
-    if (i < 96) indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-  }
-  vertices.positions = positions;
-  vertices.indices = indices;
-  vertices.uvs = uvs;
-  vertices.applyToMesh(dome);
+  lamps.wrapV = Texture.WRAP_ADDRESSMODE;
+  lamps.vScale = 14 / 32;
+  lamps.vOffset = 5 / 32;
+  const sheen = surface(scene, 'water in wheel tracks', 512, 512, (ctx) => {
+    const random = noise(492);
+    const image = ctx.createImageData(512, 512);
+    for (let y = 0; y < 512; y++) {
+      const ripple = random() * 0.48 + 0.52;
+      for (let x = 0; x < 512; x++) {
+        const distance =
+          Math.abs(Math.abs(x - 256) - 115) -
+          30 +
+          4 * Math.sin(y * 0.098 + x * 0.06);
+        const track = Math.exp((-distance * distance) / 135);
+        const v = (28 + track * 176) * ripple * (0.6 + random() * 0.6);
+        const i = (y * 512 + x) * 4;
+        image.data[i] = v * 0.72;
+        image.data[i + 1] = v * 0.86;
+        image.data[i + 2] = v;
+        image.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  });
+  sheen.wrapV = Texture.WRAP_ADDRESSMODE;
+  return { lamps, sheen };
+}
+
+export function addSky(scene: Scene) {
+  const sky = new ShaderMaterial(
+    'sky',
+    scene,
+    {
+      vertexSource: `
+      precision highp float;
+      attribute vec3 position;
+      uniform mat4 worldViewProjection;
+      varying vec3 ray;
+      void main() {
+        ray = position;
+        gl_Position = (worldViewProjection * vec4(position,1.)).xyww;
+      }`,
+      fragmentSource: `
+      precision highp float;
+      varying vec3 ray;
+      uniform vec3 horizon, zenith, sun;
+      uniform float daylight, wet;
+      uniform sampler2D clouds;
+      void main() {
+        vec3 dir = normalize(ray);
+        float h = max(0.,dir.y);
+        float d = length(dir-sun);
+        vec3 sky = mix(horizon, zenith, smoothstep(0.,.68,h));
+        float dusk = 1.-smoothstep(.15,.55,sun.y);
+        sky += daylight * dusk * vec3(.23,.05,.13) * smoothstep(.0,.13,h) * (1.-smoothstep(.13,.5,h));
+        sky += daylight * vec3(.36,.19,.06) * exp(-6.*d);
+        sky = mix(sky, vec3(1.,.98,.83),daylight * (1.-smoothstep(.047,.051,d)));
+        vec2 uv = dir.xz / (h+.08) * vec2(.09,.16);
+        float cloud = texture2D(clouds,uv).r;
+        cloud = cloud*.7 + texture2D(clouds,uv*2.7).g*.3;
+        float cover = smoothstep(.53-.15*wet,.97-.09*wet,cloud) * smoothstep(.02,.18,h);
+        vec3 shade = mix(horizon*vec3(1.,.93,.89), zenith*.72,wet);
+        sky = mix(sky,shade,cover*(.45+.48*wet));
+        gl_FragColor = vec4(sky,1.);
+      }`,
+    },
+    {
+      attributes: ['position'],
+      uniforms: [
+        'worldViewProjection',
+        'horizon',
+        'zenith',
+        'sun',
+        'daylight',
+        'wet',
+      ],
+      samplers: ['clouds'],
+    }
+  );
+  sky.backFaceCulling = false;
+  const clouds = surface(scene, 'cloud cover', 512, 512, (ctx) => {
+    const random = noise(829);
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 580; i++) {
+      const x = random() * 512,
+        y = random() * 512,
+        radius = 8 + random() * 54;
+      const puff = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      puff.addColorStop(0, '#ffffff40');
+      puff.addColorStop(1, '#ffffff00');
+      ctx.fillStyle = puff;
+      for (const dx of [-512, 0, 512])
+        for (const dy of [-512, 0, 512]) {
+          ctx.setTransform(1, 0, 0, 1, dx, dy);
+          ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+        }
+    }
+  });
+  clouds.wrapU = clouds.wrapV = Texture.WRAP_ADDRESSMODE;
+  sky.setTexture('clouds', clouds);
+  const dome = CreateBox('bay sky', { size: 200 }, scene);
   dome.material = sky;
   dome.infiniteDistance = true;
   dome.isPickable = false;
+  return sky;
 }

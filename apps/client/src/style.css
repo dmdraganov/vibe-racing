@@ -86,6 +86,107 @@ output {
   color: #bfbada;
 }
 
+.menu-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+#preferences {
+  width: min(25rem, 80vw);
+  border-top: 3px solid #ff866c;
+}
+
+#preferences fieldset {
+  border: none;
+  padding: 0;
+  margin: 0 0 1.25rem;
+  min-width: 0;
+}
+
+#preferences legend {
+  padding: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+  color: #ffc078;
+  margin-bottom: 0.7rem;
+}
+
+#preferences input {
+  accent-color: #76ffed;
+  cursor: pointer;
+  margin: 0;
+}
+
+.quality {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+}
+
+.quality label {
+  position: relative;
+  cursor: pointer;
+  background: #161a29;
+  border: 1px solid #8794ab66;
+  border-radius: 0.3rem;
+  padding-block: 0.65rem;
+  text-align: center;
+  font-size: clamp(0.8rem, 3vw, 1rem);
+}
+
+.quality input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.quality label:has(:checked) {
+  border-color: #76ffed;
+  color: #76ffed;
+  background: #203639;
+}
+
+.quality label:focus-within {
+  outline: 2px solid #fff3e6;
+  outline-offset: 2px;
+}
+
+#quality-summary {
+  margin: 0.5rem 0 0;
+  color: #c3c4d2;
+  font-size: 0.8rem;
+}
+
+.volumes {
+  display: grid;
+  grid-template-columns: auto 1fr 3em;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.volumes input {
+  width: 100%;
+  min-width: 0;
+}
+
+.volumes output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mute {
+  display: flex;
+  gap: 0.55rem;
+  margin-top: 1rem;
+  cursor: pointer;
+}
+
 .free-drive {
   --hud-inset: clamp(0.75rem, 3vw, 2rem);
   position: relative;

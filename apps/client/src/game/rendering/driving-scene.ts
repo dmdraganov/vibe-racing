@@ -1,9 +1,6 @@
 import { Engine } from '@babylonjs/core/Engines/engine.js';
-import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import { createRoadsterFactory } from './roadster.ts';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
@@ -18,7 +15,9 @@ import {
   type RoadWorld,
 } from '@game/core';
 import { addBayEnvironment } from './bay-environment.ts';
-import { addSunset, roadSurface } from './bay-surfaces.ts';
+import { roadSurface } from './bay-surfaces.ts';
+import { createEnvironment } from './environment.ts';
+import type { LampPost } from './projected-shadows.ts';
 
 export function createDrivingScene(
   canvas: HTMLCanvasElement,
@@ -29,24 +28,7 @@ export function createDrivingScene(
   const { area } = world;
   const engine = new Engine(canvas, true);
   const scene = new Scene(engine);
-  const horizon = '#e5a89e';
-  scene.clearColor = Color4.FromHexString(horizon + 'ff');
   scene.fogMode = Scene.FOGMODE_LINEAR;
-  scene.fogColor = Color3.FromHexString(horizon);
-  scene.fogStart = 100;
-  scene.fogEnd = 490;
-
-  const ambient = new HemisphericLight('sky', new Vector3(0, 1, 0), scene);
-  ambient.intensity = 0.87;
-  ambient.diffuse = Color3.FromHexString('#c4cbff');
-  ambient.groundColor = Color3.FromHexString('#757487');
-  const sun = new DirectionalLight(
-    'sun',
-    new Vector3(0.65, -0.39, -0.82),
-    scene
-  );
-  sun.diffuse = Color3.FromHexString('#ffd4ad');
-  sun.intensity = 1.15;
 
   function material(name: string, color: string, shine = 0) {
     const result = new StandardMaterial(name, scene);
@@ -56,6 +38,7 @@ export function createDrivingScene(
   }
 
   const staticMeshes = new Map<string, Mesh[]>();
+  const posts: LampPost[] = [];
   function box(
     name: string,
     [x, y, z]: Position,
@@ -66,6 +49,8 @@ export function createDrivingScene(
     roll = 0,
     pitch = 0
   ) {
+    if (name === 'lamp column' || name === 'street pole')
+      posts.push({ x, y: y - height / 2, z, height });
     const mesh = CreateBox(name, { width, height, depth }, scene);
     mesh.parent = parent ?? null;
     mesh.position.set(x, y, z);
@@ -212,9 +197,20 @@ export function createDrivingScene(
   gateMarker.setEnabled(false);
   addBayEnvironment(scene, world, box, material);
   const active = material('active gate', '#76ffed');
-  active.emissiveColor = Color3.FromHexString('#23c9b9');
+  active.disableLighting = true;
+  active.emissiveColor = Color3.FromHexString('#76ffed');
+  const backing = material('gate contrast', '#123445');
   const edge = halfWidth + 0.25;
   for (const x of [-edge, edge]) {
+    // Keep a dark rim against the bright horizon, visible from both sides.
+    box('gate rim', [x, 2.25, 0], [0.76, 4.5, 0.36], backing, gateMarker);
+    box(
+      'wing rim',
+      [x * 0.94, 4.46, 0],
+      [1.65, 0.58, 0.36],
+      backing,
+      gateMarker
+    );
     box('gate pylon', [x, 2.25, 0], [0.43, 4.5, 0.48], active, gateMarker);
     box(
       'gate wing',
@@ -239,14 +235,21 @@ export function createDrivingScene(
     mesh.freezeWorldMatrix();
   }
 
-  addSunset(scene, material('sky dome', '#ffffff'));
   const createCar = createRoadsterFactory(scene, vehicle);
+  const updateEnvironment = createEnvironment(
+    scene,
+    asphalt,
+    paint,
+    stripe,
+    posts
+  );
 
   return {
     engine,
     scene,
     car: createCar('mx5', playerColor),
     createCar,
+    updateEnvironment,
     showGate(gate?: RaceGate) {
       gateMarker.setEnabled(gate !== undefined);
       if (!gate) return;

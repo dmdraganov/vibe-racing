@@ -35,15 +35,19 @@ export function createDriver(
   let steering = 0;
   let nitro = nitroConfig.capacity;
   let rechargeDelay = 0;
-  const grip = Math.max(0.35, Math.min(1.3, profile.grip * surfaceGrip));
   const stopped = 0.2;
 
   function step(
     input: DrivingInput,
     velocity: Velocity,
     yaw: number,
-    dt: number
+    dt: number,
+    weatherGrip: number
   ) {
+    const grip = Math.max(
+      0.35,
+      Math.min(1.3, profile.grip * weatherGrip * surfaceGrip)
+    );
     const speed = velocity.x * Math.sin(yaw) + velocity.z * Math.cos(yaw);
     steering +=
       (input.steering - steering) *

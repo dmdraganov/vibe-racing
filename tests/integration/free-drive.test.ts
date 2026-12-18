@@ -49,6 +49,25 @@ test('MX-5 разгоняется, тормозит и переходит на �
   expect(reversing.speed).toBeGreaterThan(2);
 });
 
+test('на мокром асфальте тормозной путь возрастает примерно в 1,22 раза', async () => {
+  const drive = await setup();
+  step(drive, 120, { throttle: true });
+  const start = drive.snapshot();
+  const braking = { ...idleDrivingInput, brake: true };
+  const distance = (grip: number) => {
+    drive.restore(start);
+    for (let i = 0; i < 120; i++) {
+      const state = drive.step(braking, grip);
+      if (state.speed < 0.2) return state.z - start.z;
+    }
+    throw new Error('Машина не остановилась за 2 с');
+  };
+  expect(distance(settings.environment.rainGrip) / distance(1)).toBeCloseTo(
+    1.22,
+    1
+  );
+});
+
 test('руль плавно поворачивает машину в движении и возвращается в центр', async () => {
   const drive = await setup();
   expect(step(drive, 60, { steering: 1 }).yaw).toBe(0);
@@ -101,12 +120,20 @@ test('ограждение останавливает машину, а сбро�
   ).toBeCloseTo(9);
   const approach = step(drive, 75, { throttle: true });
   expect(approach.speed).toBeGreaterThan(4);
+  expect(drive.impactSpeed).toBeCloseTo(0);
+  const before = drive.snapshot();
+  for (let i = 0; i < 120 && drive.impactSpeed < 1; i++)
+    step(drive, 1, { throttle: true });
+  expect(drive.impactSpeed).toBeGreaterThan(4);
+  drive.restore(before);
+  expect(drive.impactSpeed).toBe(0);
   const collision = step(drive, 120, { throttle: true });
   expect(collision.x).toBeGreaterThan(51);
   expect(collision.x + mx5.length / 2).toBeLessThan(54.05);
   expect(collision.speed).toBeLessThan(0.15);
 
   const reset = drive.reset();
+  expect(drive.impactSpeed).toBe(0);
   expect(reset).toMatchObject({
     x: 46,
     yaw: Math.PI,

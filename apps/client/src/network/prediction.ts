@@ -1,4 +1,10 @@
-import type { DriveState, FreeDrive } from '@game/core';
+import { settings } from '@game/content';
+import {
+  environmentAt,
+  type DriveState,
+  type FreeDrive,
+  type WeatherSchedule,
+} from '@game/core';
 import {
   raceNetwork,
   type InputFrame,
@@ -23,9 +29,22 @@ export function createPrediction(
   let offsetZ = 0;
   let offsetYaw = 0;
   let snap = true;
+  let tick = 0;
+  let weather: WeatherSchedule;
+
+  function simulate(input: InputFrame) {
+    const { grip } = environmentAt(
+      ++tick,
+      weather,
+      settings.environment,
+      settings.physics.tickRate
+    );
+    drive.step(input, grip);
+  }
 
   function step(input: InputFrame) {
-    drive.step(input);
+    if (revision < 0) return;
+    simulate(input);
     if (!unbatched) {
       unbatched = { ...input };
       return;
@@ -50,7 +69,13 @@ export function createPrediction(
       unbatched = undefined;
       send({ seq: ++sequence, revision, frames: [] });
     },
-    reconcile(player: RacePlayer) {
+    reconcile(
+      player: RacePlayer,
+      serverTick: number,
+      schedule: WeatherSchedule
+    ) {
+      tick = serverTick;
+      weather = schedule;
       const before = drive.getState();
       drive.restore(player.car);
       if (revision !== player.revision) {
@@ -71,9 +96,9 @@ export function createPrediction(
         for (const packet of pending) {
           const first =
             packet.seq === player.appliedSeq ? player.appliedSteps : 0;
-          for (const frame of packet.frames.slice(first)) drive.step(frame);
+          for (const frame of packet.frames.slice(first)) simulate(frame);
         }
-        if (unbatched) drive.step(unbatched);
+        if (unbatched) simulate(unbatched);
       } else {
         pending = [];
         unbatched = undefined;

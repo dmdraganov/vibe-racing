@@ -2,19 +2,17 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { content, settings } from '@game/content';
 import { buildRoadWorld, type DriveState } from '@game/core';
 import { minimapPoint } from '../../apps/client/src/ui/hud/minimap.ts';
-import type {} from '../../apps/client/src/scenes/drive-observer.ts';
+import type { RoomObservation } from '../../apps/client/src/scenes/drive-observer.ts';
 
 declare global {
   interface Window {
     readMinimapPose: () => DriveState;
+    readRoom: () => RoomObservation;
   }
 }
 
 test.use({
   viewport: { width: 900, height: 560 },
-  launchOptions: {
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  },
 });
 
 async function enterRoom(page: Page, name: string, code?: string) {
@@ -90,6 +88,55 @@ test('клиент старой версии получает отказ до в
   await expect(
     page.getByRole('list', { name: 'Игроки' }).getByRole('listitem')
   ).toHaveText(['Мира · хост · вы']);
+});
+
+test('поздний вход в середине перехода к дождю сохраняет время и сцепление', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(75_000);
+  const guest = await context.newPage();
+  for (const client of [page, guest]) {
+    await client.addInitScript(
+      (quality) => {
+        localStorage.setItem(
+          'afterlight.preferences',
+          JSON.stringify({ quality })
+        );
+        window.observeRaceRoom = (read) => {
+          window.readRoom = read;
+        };
+      },
+      client === page ? 'low' : 'medium'
+    );
+  }
+  const code = await enterRoom(page, 'Мира');
+  for (const operation of ['hold', 'rain']) {
+    expect((await request.post(`/game/__e2e/${code}/${operation}`)).ok()).toBe(
+      true
+    );
+  }
+  await enterRoom(guest, 'Лев', code);
+  const read = (client: Page) =>
+    client.evaluate(() => window.readRoom().environment);
+  await expect.poll(async () => (await read(page)).wetness).toBe(0.5);
+  const environment = await read(page);
+  expect(environment.hour).toBeCloseTo(12 + 130 / 60);
+  expect(environment.grip).toBeCloseTo(0.91);
+  await expect.poll(() => read(guest)).toEqual(environment);
+  // The next two rain transitions occur at 18:50 and 23:30 on this schedule.
+  for (const time of ['18:50', '23:30']) {
+    expect((await request.post(`/game/__e2e/${code}/rain`)).ok()).toBe(true);
+    for (const client of [page, guest]) {
+      await expect(client.locator('#world-clock')).toHaveText(time);
+    }
+    expect(await read(guest)).toEqual(await read(page));
+  }
+  const night = await read(guest);
+  await page.close();
+  await expect(guest.locator('#room-players')).toHaveText('Лев · хост · вы');
+  expect(await read(guest)).toEqual(night);
 });
 
 test('двое входят по коду, видят движение и получают одинаковые результаты двух кругов', async ({

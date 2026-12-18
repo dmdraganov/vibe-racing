@@ -1,9 +1,12 @@
 import { ErrorCode, Room, ServerError, type Client } from '@colyseus/core';
 import { content, settings, type RoadPose } from '@game/content';
 import {
+  advanceWeather,
   buildRoadWorld,
   createFreeDrive,
   createOnlineCircuit,
+  createWeatherSchedule,
+  environmentAt,
   idleDrivingInput,
   type FreeDrive,
 } from '@game/core';
@@ -50,8 +53,13 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   private readonly drivers = new Map<string, DriverSession>();
   private readonly race = createOnlineCircuit(circuit, settings.race, tickRate);
   private accruedMs = 0;
+  protected readonly weatherRandom = Math.random;
 
   async onCreate() {
+    Object.assign(
+      this.state.weather,
+      createWeatherSchedule(settings.environment, tickRate, this.weatherRandom)
+    );
     await this.setPrivate(true);
     this.onMessage(raceMessages.input, (client, value: unknown) =>
       this.receiveInput(client.sessionId, value)
@@ -273,7 +281,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     }
   }
 
-  private driveStep(session: DriverSession) {
+  private driveStep(session: DriverSession, grip: number) {
     const { player } = session;
     if (this.state.tick - session.lastInputTick > inputTimeoutTicks) {
       session.queued.length = 0;
@@ -288,18 +296,32 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       if (player.appliedSteps === raceNetwork.stepsPerInput)
         session.queued.shift();
     }
-    return session.drive.step(session.held);
+    return session.drive.step(session.held, grip);
   }
 
   protected advanceTick() {
-    this.state.tick++;
+    const tick = ++this.state.tick;
+    const { weather } = this.state;
+    advanceWeather(
+      weather,
+      tick,
+      settings.environment,
+      tickRate,
+      this.weatherRandom
+    );
+    const { grip } = environmentAt(
+      tick,
+      weather,
+      settings.environment,
+      tickRate
+    );
     for (const session of this.drivers.values()) {
-      if (!session.participant) this.driveStep(session);
+      if (!session.participant) this.driveStep(session, grip);
     }
     this.race.step((id) => {
       const session = this.drivers.get(id)!;
       const before = session.drive.getState();
-      const after = this.driveStep(session);
+      const after = this.driveStep(session, grip);
       return [before, after];
     });
     for (const [id, session] of this.drivers) {

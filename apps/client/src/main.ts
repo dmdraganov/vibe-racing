@@ -1,4 +1,6 @@
 import { connect } from './game.ts';
+import { openAudio } from './game/audio/driving-audio.ts';
+import { bindPreferences } from './ui/preferences.ts';
 import { validPlayerName } from '@game/protocol';
 import './style.css';
 
@@ -13,6 +15,7 @@ const playerName = online.querySelector<HTMLInputElement>('#online-name')!;
 const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
 const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
+bindPreferences();
 
 try {
   playerName.value = localStorage.getItem('afterlight.playerName') ?? '';
@@ -39,11 +42,13 @@ async function enterDrive(
   button: HTMLButtonElement
 ) {
   const label = button.textContent;
+  const audio = openAudio();
   errorMessage.hidden = true;
   setBusy(true);
   button.textContent = 'Загрузка…';
 
   function showMenu() {
+    void audio?.close();
     drive.hidden = true;
     menu.hidden = false;
     setBusy(false);
@@ -55,7 +60,7 @@ async function enterDrive(
     const { showFreeDrive } = await import('./scenes/free-drive.ts');
     menu.hidden = true;
     drive.hidden = false;
-    await showFreeDrive(drive, mode, showMenu);
+    await showFreeDrive(drive, mode, showMenu, audio);
   } catch (error) {
     console.error(error);
     errorMessage.hidden = false;
@@ -88,10 +93,12 @@ online.addEventListener('submit', async (event) => {
   setBusy(true);
   errorMessage.hidden = true;
   showOnlineMessage('Подключение к комнате…');
+  const audio = openAudio();
   const { connectToRace, raceConnectionError } =
     await import('./network/race.ts');
   let room: Awaited<ReturnType<typeof connectToRace>> | undefined;
   function back(message?: string) {
+    void audio?.close();
     drive.hidden = true;
     menu.hidden = false;
     setBusy(false);
@@ -109,7 +116,7 @@ online.addEventListener('submit', async (event) => {
     joinCode.value = room.roomId;
     menu.hidden = true;
     drive.hidden = false;
-    await showOnlineRace(drive, room, back);
+    await showOnlineRace(drive, room, back, audio);
   } catch (error) {
     if (room?.connection.isOpen) void room.leave();
     back(

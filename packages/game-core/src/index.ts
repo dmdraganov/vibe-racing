@@ -1,5 +1,11 @@
 export { createWorld } from './physics/world.ts';
 export {
+  advanceWeather,
+  createWeatherSchedule,
+  environmentAt,
+  type WeatherSchedule,
+} from './simulation/environment.ts';
+export {
   createCircuitRace,
   type RaceResult,
   type RaceState,

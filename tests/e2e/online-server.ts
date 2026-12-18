@@ -2,13 +2,18 @@ import { defineRoom, defineServer, matchMaker } from '@colyseus/core';
 import { setImmediate } from 'node:timers/promises';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { settings } from '@game/content';
-import { idleDrivingInput } from '@game/core';
+import { advanceWeather, idleDrivingInput } from '@game/core';
 import { rooms } from '@game/protocol';
 import { LobbyRoom } from '../../apps/server/src/rooms/lobby.room.ts';
 import { RaceRoom } from '../../apps/server/src/rooms/race.room.ts';
-import { makeCircuitReplay, replayTicksPerFrame } from './circuit-replay.ts';
+import {
+  makeCircuitReplay,
+  replayTicksPerFrame,
+  replayWeatherRandom,
+} from './circuit-replay.ts';
 
 class TestRaceRoom extends RaceRoom {
+  protected override readonly weatherRandom = replayWeatherRandom;
   private held = false;
 
   protected override advanceTick() {
@@ -17,6 +22,24 @@ class TestRaceRoom extends RaceRoom {
 
   hold() {
     this.held = true;
+  }
+
+  rain() {
+    const { weather } = this.state;
+    const { tickRate } = settings.physics;
+    const offset = weather.durationTicks / 2;
+    // Skip to the next midpoint without changing whether the clock is held.
+    while (!weather.toRain || weather.startTick + offset <= this.state.tick) {
+      advanceWeather(
+        weather,
+        weather.startTick + weather.durationTicks,
+        settings.environment,
+        tickRate,
+        this.weatherRandom
+      );
+    }
+    this.state.tick = weather.startTick + offset;
+    this.broadcastPatch();
   }
 
   startRacing() {
@@ -34,14 +57,16 @@ class TestRaceRoom extends RaceRoom {
     const drivers = [...this.state.players].filter(
       ([, player]) => player.grid >= 0
     );
-    const replays = await Promise.all(
-      drivers.map(([, { grid }]) => makeCircuitReplay(grid, false))
-    );
     // Both keyboards are released. Advance past any queued idle input before
     // replaying. This also lets the input rate limiter refill on room time.
     for (let tick = 0; tick < settings.physics.tickRate / 2; tick++) {
       super.advanceTick();
     }
+    const replays = await Promise.all(
+      drivers.map(([, { grid }]) =>
+        makeCircuitReplay(grid, false, this.state.tick)
+      )
+    );
     const limit =
       Math.max(...replays.map(({ frames }) => frames.length)) *
       replayTicksPerFrame;
@@ -88,6 +113,9 @@ const server = defineServer({
         return;
       }
       switch (request.params.operation) {
+        case 'rain':
+          room.rain();
+          break;
         case 'hold':
           room.hold();
           break;
