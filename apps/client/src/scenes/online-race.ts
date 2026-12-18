@@ -4,6 +4,7 @@ import { buildRoadWorld, createFreeDrive, type RaceState } from '@game/core';
 import { raceMessages, type RaceRoomSnapshot } from '@game/protocol';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
+import { updateRoadster } from '../game/rendering/roadster.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import {
   createPrediction,
@@ -82,6 +83,9 @@ export async function showOnlineRace(
     {
       car: typeof car;
       color: number;
+      speed: number;
+      tick: number;
+      braking: boolean;
       tag: HTMLSpanElement;
       path: ReturnType<typeof createRemoteInterpolation>;
     }
@@ -89,6 +93,8 @@ export async function showOnlineRace(
   const identity = Matrix.Identity();
   const anchor = Vector3.Zero();
   let accrued = 0;
+  let lastRender = -Infinity;
+  let lastMotion = performance.now();
   let connected = true;
   let keyboardEnabled = false;
   let focused = document.hasFocus() && !document.hidden;
@@ -158,9 +164,20 @@ export async function showOnlineRace(
           tag,
           car: render.createCar(id, other.color),
           color: other.color,
+          speed: other.car.speed,
+          tick: state.tick,
+          braking: false,
           path: createRemoteInterpolation(tickRate),
         };
         rivals.set(id, rival);
+      }
+      // Remote inputs are private; use sustained deceleration as a visual cue.
+      if (state.tick > rival.tick) {
+        rival.braking =
+          (rival.speed - other.car.speed) * tickRate >
+          4 * (state.tick - rival.tick);
+        rival.speed = other.car.speed;
+        rival.tick = state.tick;
       }
       rival.path.push(state.tick, other.revision, other.car, now);
     }
@@ -220,15 +237,26 @@ export async function showOnlineRace(
     }
     const now = performance.now();
     const { pose, snap } = prediction.sample(dt);
-    car.position.set(pose.x, pose.y, pose.z);
-    car.rotation.y = pose.yaw;
+    if (snap || pose.speed > 0.02) lastMotion = now;
+    updateRoadster(
+      car,
+      pose,
+      keyboard.input.brake || keyboard.input.handbrake,
+      keyboard.input.steering
+    );
     camera.update(pose, dt, snap);
     const markers = [];
-    for (const { car: model, path, color } of rivals.values()) {
+    for (const [id, { car: model, path, color, braking }] of rivals) {
       const other = path.sample(now);
       if (!other) continue;
-      model.position.set(other.x, other.y, other.z);
-      model.rotation.y = other.yaw;
+      if (other.x !== model.position.x || other.z !== model.position.z)
+        lastMotion = now;
+      updateRoadster(
+        model,
+        other,
+        braking,
+        room.state.players.get(id)?.car.steering ?? 0
+      );
       markers.push({ ...other, color });
     }
     map.draw(pose, markers);
@@ -263,6 +291,9 @@ export async function showOnlineRace(
     }
     const roomMessage = find('room-message');
     if (roomMessage.textContent !== message) roomMessage.textContent = message;
+    // Keep input, prediction and the HUD live when the whole grid is parked.
+    if (now - lastMotion > 750 && now - lastRender < 250) return;
+    lastRender = now;
     scene.render();
 
     const projection = scene.getTransformMatrix();

@@ -2,6 +2,7 @@ import { content, settings } from '@game/content';
 import { buildRoadWorld, createCircuitRace, createFreeDrive } from '@game/core';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
+import { updateRoadster } from '../game/rendering/roadster.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import { createRaceHud } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
@@ -138,8 +139,12 @@ export async function showFreeDrive(
       z: previous.z + (current.z - previous.z) * alpha,
       yaw: previous.yaw + (current.yaw - previous.yaw) * alpha,
     };
-    car.position.set(pose.x, pose.y, pose.z);
-    car.rotation.y = pose.yaw;
+    updateRoadster(
+      car,
+      pose,
+      keyboard.input.brake || keyboard.input.handbrake,
+      keyboard.input.steering
+    );
     camera.update(pose, dt, snap);
     map.draw(pose);
     snap = false;

@@ -5,7 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
-import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.js';
+import { createRoadsterFactory } from './roadster.ts';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
@@ -18,6 +18,7 @@ import {
   type RoadWorld,
 } from '@game/core';
 import { addBayEnvironment } from './bay-environment.ts';
+import { addSunset, roadSurface } from './bay-surfaces.ts';
 
 export function createDrivingScene(
   canvas: HTMLCanvasElement,
@@ -28,17 +29,22 @@ export function createDrivingScene(
   const { area } = world;
   const engine = new Engine(canvas, true);
   const scene = new Scene(engine);
-  const horizon = '#c9a8b7';
+  const horizon = '#e5a89e';
   scene.clearColor = Color4.FromHexString(horizon + 'ff');
   scene.fogMode = Scene.FOGMODE_LINEAR;
   scene.fogColor = Color3.FromHexString(horizon);
-  scene.fogStart = 135;
-  scene.fogEnd = 510;
+  scene.fogStart = 100;
+  scene.fogEnd = 490;
 
   const ambient = new HemisphericLight('sky', new Vector3(0, 1, 0), scene);
-  ambient.intensity = 0.84;
+  ambient.intensity = 0.87;
+  ambient.diffuse = Color3.FromHexString('#c4cbff');
   ambient.groundColor = Color3.FromHexString('#757487');
-  const sun = new DirectionalLight('sun', new Vector3(-0.7, -0.5, 0.3), scene);
+  const sun = new DirectionalLight(
+    'sun',
+    new Vector3(0.65, -0.39, -0.82),
+    scene
+  );
   sun.diffuse = Color3.FromHexString('#ffd4ad');
   sun.intensity = 1.15;
 
@@ -77,11 +83,13 @@ export function createDrivingScene(
     return mesh;
   }
 
-  const asphalt = material('asphalt', '#303744');
+  const asphalt = material('asphalt', '#c4c6cf', 0.08);
+  asphalt.diffuseTexture = roadSurface(scene);
+  asphalt.specularPower = 18;
   const paint = material('road marking', '#f3c07d');
   const stripe = material('edge marking', '#b6bccb');
-  const jersey = material('barrier', '#8795a7');
-  const rail = material('barrier rail', '#c4cbd4');
+  const jersey = material('barrier', '#9d9398');
+  const rail = material('barrier rail', '#c9b9af');
   function strip(
     name: string,
     road: Position[],
@@ -96,13 +104,24 @@ export function createDrivingScene(
     const positions: number[] = [];
     const normals: number[] = [];
     const indices: number[] = [];
-    for (const [index, [x, height, z]] of left.entries()) {
-      const [rx, rh, rz] = right[index]!;
+    const uvs: number[] = [];
+    let distance = 0;
+    // Duplicate the seam so the last segment also advances along the texture.
+    for (let index = 0; index < road.length + Number(closed); index++) {
+      const point = index % road.length;
+      const [x, height, z] = left[point]!;
+      const [rx, rh, rz] = right[point]!;
+      if (index > 0) {
+        const [px, , pz] = road[index - 1]!;
+        const [cx, , cz] = road[point]!;
+        distance += Math.hypot(cx - px, cz - pz);
+      }
+      uvs.push(0, distance / 14, 1, distance / 14);
       positions.push(x, height + y, z, rx, rh + y, rz);
       normals.push(0, 1, 0, 0, 1, 0);
-      if (!closed && index === left.length - 1) continue;
-      const a = index * 2;
-      const b = ((index + 1) % left.length) * 2;
+      if (!index) continue;
+      const a = (index - 1) * 2;
+      const b = a + 2;
       indices.push(a, a + 1, b, b, a + 1, b + 1);
     }
     const mesh = new Mesh(name, scene);
@@ -110,6 +129,7 @@ export function createDrivingScene(
     vertices.positions = positions;
     vertices.normals = normals;
     vertices.indices = indices;
+    vertices.uvs = uvs;
     vertices.applyToMesh(mesh);
     mesh.material = finish;
     mesh.isPickable = false;
@@ -190,7 +210,7 @@ export function createDrivingScene(
 
   const gateMarker = new TransformNode('active checkpoint', scene);
   gateMarker.setEnabled(false);
-  addBayEnvironment(world, box, material);
+  addBayEnvironment(scene, world, box, material);
   const active = material('active gate', '#76ffed');
   active.emissiveColor = Color3.FromHexString('#23c9b9');
   const edge = halfWidth + 0.25;
@@ -219,115 +239,8 @@ export function createDrivingScene(
     mesh.freezeWorldMatrix();
   }
 
-  const paints = ['#ec572d', '#36a8cf', '#f4c24e', '#93cb64'].map(
-    (color, index) => material(`car paint ${index}`, color, 0.48)
-  );
-  const dark = material('rubber', '#121820');
-  const interior = material('interior', '#25202b');
-  const windscreen = material('windscreen', '#426777', 0.36);
-  const red = material('tail lights', '#c92134');
-  red.emissiveColor = new Color3(0.4, 0.015, 0.02);
-  const headlight = material('headlights', '#fff0d6');
-  const shadow = material('contact shadow', '#1d2230');
-
-  function createCar(id: string, color = 0) {
-    const car = new TransformNode(id, scene);
-    const bodyPaint = paints[color] ?? paints[0]!;
-    const { width: carWidth, length } = vehicle;
-    box('body shell', [0, 0.47, 0], [carWidth, 0.48, length], bodyPaint, car);
-    box(
-      'rockers',
-      [0, 0.28, 0],
-      [carWidth * 0.96, 0.16, length - 0.05],
-      dark,
-      car
-    );
-    box(
-      'bonnet',
-      [0, 0.74, 1.11],
-      [carWidth * 0.95, 0.12, 1.55],
-      bodyPaint,
-      car
-    );
-    box(
-      'boot',
-      [0, 0.74, -1.37],
-      [carWidth * 0.96, 0.12, 1.12],
-      bodyPaint,
-      car
-    );
-    box(
-      'dark cockpit',
-      [0, 0.71, -0.34],
-      [carWidth * 0.81, 0.15, 1.24],
-      interior,
-      car
-    );
-    box(
-      'screen frame',
-      [0, 0.94, 0.35],
-      [carWidth * 0.93, 0.46, 0.11],
-      dark,
-      car
-    ).rotation.x = -0.28;
-    box(
-      'screen',
-      [0, 0.95, 0.35],
-      [carWidth * 0.83, 0.36, 0.12],
-      windscreen,
-      car
-    ).rotation.x = -0.28;
-    box(
-      'license plate',
-      [0, 0.52, -length / 2 - 0.018],
-      [0.37, 0.13, 0.04],
-      stripe,
-      car
-    );
-    for (const side of [-1, 1]) {
-      box(
-        'bucket seat',
-        [side * 0.39, 0.87, -0.72],
-        [0.42, 0.34, 0.24],
-        dark,
-        car
-      );
-      box(
-        'tail lamp',
-        [side * 0.58, 0.61, -length / 2],
-        [0.29, 0.14, 0.06],
-        red,
-        car
-      );
-      box(
-        'head lamp',
-        [side * 0.55, 0.63, length / 2],
-        [0.27, 0.13, 0.05],
-        headlight,
-        car
-      );
-      for (const z of [-1.22, 1.22]) {
-        const wheel = CreateCylinder(
-          'wheel',
-          { diameter: 0.65, height: 0.25, tessellation: 16 },
-          scene
-        );
-        wheel.parent = car;
-        wheel.position.set(side * (carWidth / 2 - 0.055), 0.325, z);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.material = dark;
-        wheel.isPickable = false;
-      }
-    }
-    box(
-      'contact shadow',
-      [0, 0.023, 0],
-      [carWidth + 0.27, 0.01, length + 0.24],
-      shadow,
-      car
-    );
-    return car;
-  }
+  addSunset(scene, material('sky dome', '#ffffff'));
+  const createCar = createRoadsterFactory(scene, vehicle);
 
   return {
     engine,

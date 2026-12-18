@@ -1,0 +1,200 @@
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import type { Scene } from '@babylonjs/core/scene.js';
+import type { RoadWorld } from '@game/core';
+import type { PlaceBox, Finish } from './bay-environment.ts';
+import { surface } from './bay-surfaces.ts';
+
+export function addStartStraight(
+  scene: Scene,
+  world: RoadWorld,
+  box: PlaceBox,
+  material: Finish
+) {
+  const [x, , z] = world.gates.at(-1)!.position;
+  const half = world.area.roadWidth / 2;
+  const steel = material('powder coat', '#283048', 0.15);
+  const alloy = material('aluminium', '#9da1af', 0.24);
+  const white = material('enamel', '#fff2dd');
+  const sunset = ['#ffc778', '#ff866c', '#ed518a'].map((color, index) => {
+    const paint = material(`sunset ${index}`, color);
+    paint.emissiveColor = Color3.FromHexString(color).scale(0.39);
+    return paint;
+  });
+  const light = material('warm LED', '#ffddac');
+  light.emissiveColor = Color3.FromHexString('#ffbc68');
+  const shade = material('cast shadow', '#11112b');
+  shade.alpha = 0.36;
+  const length =
+    world.area.road.find(([px, , pz]) => px === x && pz > z)![2] - z;
+  const mid = z + length / 2;
+  for (const side of [-1, 1]) {
+    const tower = x + side * (half + 0.98);
+    for (const dz of [-0.65, 0.65]) {
+      box('gantry upright', [tower, 2.85, z + dz], [0.92, 5.7, 0.38], steel);
+      box(
+        'gantry edge',
+        [tower - side * 0.36, 2.8, z + dz - 0.2],
+        [0.065, 5.55, 0.05],
+        light
+      );
+    }
+    box('footing', [tower, 0.69, z], [1.5, 1.38, 1.94], alloy);
+    for (let i = 0; i < 5; i++) {
+      box(
+        'truss',
+        [tower, 1.78 + i * 0.8, z],
+        [0.34, 0.16, 1.48],
+        alloy,
+        undefined,
+        0,
+        0,
+        (i % 2 ? 1 : -1) * 0.56
+      );
+    }
+    for (const [i, paint] of sunset.entries()) {
+      box(
+        'tower livery',
+        [tower, 2.1 + i * 0.43, z - 0.87],
+        [0.94, 0.32, 0.065],
+        paint,
+        undefined,
+        0,
+        side * 0.28
+      );
+    }
+    for (const dz of [-8, -14]) {
+      const slot = x + side * 3;
+      box('grid line', [slot, 0.015, z + dz + 2.35], [2.65, 0.01, 0.13], white);
+      for (const edge of [-1, 1])
+        box(
+          'grid corner',
+          [slot + edge * 1.27, 0.015, z + dz + 1.91],
+          [0.11, 0.01, 0.88],
+          white
+        );
+    }
+    const wall = x + side * half;
+    box(
+      'guard beam',
+      [wall - side * 0.23, 0.57, mid],
+      [0.02, 0.26, length],
+      steel
+    );
+    box(
+      'steel lip',
+      [wall - side * 0.24, 0.71, mid],
+      [0.015, 0.038, length],
+      alloy
+    );
+    for (let d = -18; d < length; d += 6) {
+      box(
+        'expansion joint',
+        [wall - side * 0.235, 0.49, z + d],
+        [0.015, 0.98, 0.048],
+        steel
+      );
+      box(
+        'reflector',
+        [wall - side * 0.25, 0.8, z + d],
+        [0.04, 0.105, 0.34],
+        sunset[0]!
+      );
+      if (d < length - 3 && (d < 36 || d > length - 95))
+        box(
+          'kerb stripe',
+          [wall - side * 0.53, 0.008, z + d + 1.5],
+          [0.46, 0.012, 3],
+          sunset[1]!
+        );
+    }
+    for (let d = -21; d < length; d += 32) {
+      const pole = x + side * (half + 1.32);
+      const at = z + d;
+      box('lamp plinth', [pole, 0.67, at], [0.46, 1.34, 0.46], steel);
+      box('lamp column', [pole, 3.8, at], [0.16, 7.6, 0.16], steel);
+      box(
+        'lamp rake',
+        [pole - side * 0.89, 7.85, at],
+        [1.94, 0.16, 0.18],
+        steel,
+        undefined,
+        0,
+        -side * 0.34
+      );
+      box(
+        'lamp hood',
+        [pole - side * 2.35, 8.15, at],
+        [1.42, 0.18, 0.45],
+        steel
+      );
+      box(
+        'lamp strip',
+        [pole - side * 2.35, 8.035, at],
+        [1.24, 0.085, 0.37],
+        light
+      );
+      if (side === -1) {
+        box(
+          'lamp shadow',
+          [x - 2, 0.026, at - 8],
+          [0.16, 0.002, 15],
+          shade,
+          undefined,
+          -0.67
+        );
+      }
+      if (d < 100 || d > length - 80) {
+        box('pennant', [pole + side * 0.54, 5.55, at], [1, 2.9, 0.07], steel);
+        for (const [i, paint] of sunset.entries())
+          box(
+            'flag stripe',
+            [pole + side * 0.54, 5.2 + i * 0.33, at - 0.055],
+            [1, 0.2, 0.055],
+            paint,
+            undefined,
+            0,
+            side * 0.34
+          );
+      }
+    }
+  }
+  box(
+    'parapet shadow',
+    [x - half + 1.08, 0.021, mid],
+    [1.68, 0.002, length],
+    shade
+  );
+  box('bridge shadow', [x + 3.1, 0.024, z - 11], [7.2, 0.002, 2.3], shade);
+  box('start gantry', [x, 5.45, z], [2 * half + 3.1, 1.35, 1.75], steel);
+  box('start floodlight', [x, 4.76, z - 0.8], [2 * half, 0.08, 0.13], light);
+  const tileSize = half / 12;
+  for (let tile = 0; tile < 24; tile++) {
+    const tx = x - half + (tile + 0.5) * tileSize;
+    for (let row = 0; row < 2; row++) {
+      const finish = (tile + row) % 2 === 0 ? white : steel;
+      box(
+        'finish marking',
+        [tx, 0.022, z + (row - 0.5) * tileSize],
+        [tileSize, 0.012, tileSize],
+        finish
+      );
+      box(
+        'gantry checker',
+        [tx, 5.14 + row * 0.6, z - 0.9],
+        [tileSize, 0.6, 0.06],
+        finish
+      );
+    }
+  }
+  const badge = material('bay circuit lettering', '#ffffff');
+  badge.emissiveColor = new Color3(0.35, 0.35, 0.35);
+  badge.diffuseTexture = surface(scene, 'start banner', 1024, 160, (ctx) => {
+    ctx.fillStyle = '#161a29';
+    ctx.fillRect(0, 0, 1024, 160);
+    ctx.font = 'italic 900 110px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff3e6';
+    ctx.fillText('BAY CIRCUIT', 512, 119, 900);
+  });
+  box('race title', [x, 5.45, z - 0.98], [7, 1.21, 0.07], badge);
+}

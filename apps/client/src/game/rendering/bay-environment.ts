@@ -3,7 +3,17 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Position } from '@game/content';
 import type { RoadWorld } from '@game/core';
 
-type PlaceBox = (
+import type { Scene } from '@babylonjs/core/scene.js';
+import { addStartStraight } from './start-straight.ts';
+import { waterSurface } from './bay-surfaces.ts';
+import { addWaterfront } from './waterfront.ts';
+
+export type Finish = (
+  name: string,
+  color: string,
+  shine?: number
+) => StandardMaterial;
+export type PlaceBox = (
   name: string,
   position: Position,
   size: Position,
@@ -15,13 +25,16 @@ type PlaceBox = (
 ) => void;
 
 export function addBayEnvironment(
+  scene: Scene,
   circuit: RoadWorld,
   box: PlaceBox,
-  material: (name: string, color: string, shine?: number) => StandardMaterial
+  material: Finish
 ) {
-  const water = material('bay water', '#386984', 0.32);
-  const ripples = material('reflections', '#759cac', 0.22);
-  const quay = material('quay', '#6a6d7f');
+  const water = material('bay water', '#459db2', 0.38);
+  water.diffuseTexture = waterSurface(scene);
+  water.specularColor.set(0.95, 0.51, 0.25);
+  water.specularPower = 42;
+  const quay = material('quay', '#a18787');
   const foundation = material('city pavement', '#555b6d');
   const metal = material('gantry steel', '#292e42');
   const amber = material('reflective amber', '#ffc078');
@@ -38,21 +51,8 @@ export function addBayEnvironment(
     material('cargo green', '#487474'),
   ];
 
-  box('water', [-120, -1.65, -160], [1550, 0.3, 1400], water);
   box('harbor land', [74, -0.5, 17], [810, 0.94, 845], quay);
   box('city blocks', [163, -0.07, 72], [270, 0.09, 280], foundation);
-  for (let row = 0; row < 38; row++) {
-    const z = -430 + row * 22;
-    for (let lane = 0; lane < 5; lane++) {
-      const x = -355 - lane * 28 - ((row * 17 + lane * 13) % 21);
-      box(
-        'water glint',
-        [x, -1.49, z + lane * 5],
-        [12 + (row % 4) * 3, 0.012, 0.23],
-        ripples
-      );
-    }
-  }
 
   for (let row = 0; row < 6; row++) {
     for (let block = 0; block < 4; block++) {
@@ -100,56 +100,14 @@ export function addBayEnvironment(
     box('crane hoist', [x, 15, -337], [0.19, 9.5, 0.19], metal);
   }
 
-  // The waterfront lamps double as distance references on the long straight.
-  for (let z = -230; z <= 265; z += 37) {
-    box('lamp post', [-329, 2.6, z], [0.23, 5.2, 0.23], metal);
-    box('lamp arm', [-328.4, 5.2, z], [1.4, 0.18, 0.24], metal);
-    box('lamp', [-327.8, 5.09, z], [0.43, 0.13, 0.3], amber);
-  }
-
-  const [startX, , startZ] = circuit.gates.at(-1)!.position;
+  addStartStraight(scene, circuit, box, material);
+  addWaterfront(scene, circuit, box, material);
   const halfWidth = circuit.area.roadWidth / 2;
-  for (const side of [-1, 1]) {
-    box(
-      'start tower',
-      [startX + side * (halfWidth + 0.9), 2.8, startZ],
-      [0.9, 5.6, 1.05],
-      metal
-    );
-    box(
-      'start tower light',
-      [startX + side * (halfWidth + 0.9), 2.8, startZ - 0.55],
-      [0.23, 4.65, 0.1],
-      amber
-    );
-  }
-  box(
-    'start gantry',
-    [startX, 5.45, startZ],
-    [2 * halfWidth + 2.8, 0.82, 1.05],
-    metal
-  );
-  for (let tile = 0; tile < 20; tile++) {
-    const x = startX - halfWidth + (tile + 0.5) * 0.7;
-    for (const row of [0, 1]) {
-      const finish = (tile + row) % 2 === 0 ? white : metal;
-      box(
-        'finish marking',
-        [x, 0.022, startZ + row * 0.7 - 0.35],
-        [0.7, 0.012, 0.7],
-        finish
-      );
-      box(
-        'gantry checker',
-        [x, 5.27 + row * 0.33, startZ - 0.54],
-        [0.7, 0.33, 0.04],
-        finish
-      );
-    }
-  }
-
   const signs: [number, 1 | -1][] = [
     [437, 1],
+    [453, 1],
+    [469, 1],
+    [485, 1],
     [1045, 1],
     [1338, 1],
     [1530, -1],
@@ -158,30 +116,33 @@ export function addBayEnvironment(
     [2090, -1],
     [2250, 1],
   ];
+  const arrow = material('reflective chevron', '#ffc078');
+  arrow.emissiveColor.set(0.7, 0.38, 0.12);
   for (const [distance, turn] of signs) {
+    const scale = distance < 500 ? 2.45 : 1;
     const {
       position: [x, , z],
       rotation,
-    } = circuit.route.at(distance, -turn * (halfWidth + 1.5));
+    } = circuit.route.at(distance, -turn * (halfWidth + 1.5 * scale));
     box('turn sign post', [x, 1.05, z], [0.16, 2.1, 0.16], metal);
     box(
       'turn sign panel',
       [x, 2.35, z],
-      [1.6, 0.85, 0.12],
+      [1.6 * scale, 0.85 * scale, 0.12],
       metal,
       undefined,
       rotation
     );
     // Both glyphs are made of short bars, so they read from the approach side.
-    for (const glyph of [-0.31, 0.31]) {
+    for (const glyph of [-0.31 * scale, 0.31 * scale]) {
       const px = x + glyph * Math.cos(rotation) - 0.09 * Math.sin(rotation);
       const pz = z - glyph * Math.sin(rotation) - 0.09 * Math.cos(rotation);
       for (const side of [-1, 1]) {
         box(
           'turn chevron',
-          [px, 2.35 + side * 0.12, pz],
-          [0.48, 0.1, 0.04],
-          amber,
+          [px, 2.35 + side * 0.12 * scale, pz],
+          [0.48 * scale, 0.14 * scale, 0.04],
+          arrow,
           undefined,
           rotation,
           -side * turn * 0.54
@@ -193,7 +154,7 @@ export function addBayEnvironment(
   const land = material('dry land', '#77716f');
   const ridge = material('mountain rock', '#706379');
   const darkRidge = material('mountain shadows', '#524d65');
-  box('bay horizon', [0, -2.02, 0], [3000, 0.3, 3000], water);
+  box('bay horizon', [0, -1.65, 0], [3000, 0.3, 3000], water);
   box('eastern mainland', [985, -0.75, 140], [1030, 1.4, 2380], land);
   box('northern mainland', [-200, -0.75, 1010], [1340, 1.4, 980], land);
   box('western headland', [-1135, -0.75, -55], [730, 1.4, 2890], land);
@@ -237,10 +198,6 @@ export function addBayEnvironment(
     0,
     0.45
   );
-  box('lighthouse shaft', [-352, 12, 208], [5, 24, 5], white);
-  box('lighthouse band', [-352, 17, 208], [5.15, 5, 5.15], cargo[0]!);
-  box('lighthouse lantern', [-352, 25, 208], [6.8, 2.8, 6.8], amber);
-  box('lighthouse roof', [-352, 27, 208], [7.6, 1.3, 7.6], metal);
   box('city landmark', [198, 29, 225], [24, 58, 24], walls[2]!);
   box('city landmark cap', [198, 59, 225], [26, 2, 26], amber);
   for (const [index, [x, y, z]] of circuit.linkRoad.slice(0, -1).entries()) {

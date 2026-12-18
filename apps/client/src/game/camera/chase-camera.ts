@@ -40,6 +40,8 @@ export function createChaseCamera(
       camera.position
         .copyFrom(target)
         .addInPlace(offset.scaleInPlace(distance * clearance));
+      // Keep the collision ray on the car, but leave room for the skyline.
+      target.y += 0.58 * clearance;
       camera.setTarget(target);
       const targetFov = 65 + 20 * Math.min(1, state.speed / (topSpeed * 0.75));
       fov = snap

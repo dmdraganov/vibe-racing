@@ -7,6 +7,9 @@ const offline = process.env.E2E_OFFLINE === '1';
 export default defineConfig({
   testDir: './tests/e2e',
   testIgnore: [
+    ...(process.env.E2E_BAY_REFERENCE !== '1'
+      ? ['**/bay-reference.spec.ts']
+      : []),
     ...(offline ? ['**/lobby.spec.ts', '**/online-race.spec.ts'] : []),
     ...(offline || process.env.E2E_ROOM_ACCEPTANCE !== '1'
       ? ['**/room-acceptance.spec.ts']

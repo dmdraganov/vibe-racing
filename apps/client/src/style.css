@@ -471,6 +471,31 @@ dialog button {
   font-weight: 750;
 }
 
+@media (min-width: 721px) {
+  .drive-header:has(.race-hud:not([hidden])) .location {
+    display: none;
+  }
+
+  .race-hud {
+    position: static;
+    transform: none;
+    text-align: left;
+    padding: 0.45rem 0.8rem;
+  }
+
+  .race-hud time {
+    font-size: clamp(1.35rem, 3vw, 2rem);
+  }
+
+  .course-guide {
+    top: var(--hud-inset);
+  }
+
+  .drive-header:has(.race-hud:not([hidden])) ~ .online-room {
+    top: calc(var(--hud-inset) + 5.2rem);
+  }
+}
+
 @media (max-width: 720px) {
   .race-hud {
     top: 3.7rem;
