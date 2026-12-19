@@ -4,7 +4,17 @@ import type { EnvironmentSettings } from '@game/content';
 export interface WeatherSchedule {
   startTick: number;
   durationTicks: number;
-  toRain: boolean;
+  from: number;
+  to: number;
+}
+
+function nextWeather(
+  config: EnvironmentSettings,
+  from: number,
+  random: () => number
+) {
+  const { next } = config.weather[from]!;
+  return next[Math.min(next.length - 1, Math.floor(random() * next.length))]!;
 }
 
 function holdTicks(
@@ -26,7 +36,8 @@ export function createWeatherSchedule(
   return {
     startTick: holdTicks(config, tickRate, random),
     durationTicks: Math.round(config.transitionSeconds * tickRate),
-    toRain: true,
+    from: 0,
+    to: nextWeather(config, 0, random),
   };
 }
 
@@ -40,7 +51,8 @@ export function advanceWeather(
   while (tick >= schedule.startTick + schedule.durationTicks) {
     schedule.startTick +=
       schedule.durationTicks + holdTicks(config, tickRate, random);
-    schedule.toRain = !schedule.toRain;
+    schedule.from = schedule.to;
+    schedule.to = nextWeather(config, schedule.from, random);
   }
 }
 
@@ -56,6 +68,22 @@ export function environmentAt(
     0,
     Math.min(1, (tick - schedule.startTick) / schedule.durationTicks)
   );
-  const wetness = schedule.toRain ? progress : 1 - progress;
-  return { hour, wetness, grip: 1 - wetness * (1 - config.rainGrip) };
+  const from = config.weather[schedule.from]!;
+  const to = config.weather[schedule.to]!;
+  const blend = (a: number, b: number) => a + (b - a) * progress;
+  const storm = blend(from.storm, to.storm);
+  // World time keeps the flash and delayed rumble in phase across snapshots.
+  const phase = (tick / tickRate) % 17;
+  return {
+    hour,
+    grip: blend(from.grip, to.grip),
+    wetness: blend(from.wetness, to.wetness),
+    clouds: blend(from.clouds, to.clouds),
+    downpour: blend(from.downpour, to.downpour),
+    storm,
+    lightning: storm * Math.max(0, 1 - phase / 0.4) ** 2,
+    thunder: phase < 1 ? 0 : storm * Math.max(0, 1 - (phase - 1) / 3) ** 2,
+  };
 }
+
+export type Environment = ReturnType<typeof environmentAt>;

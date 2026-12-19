@@ -49,7 +49,7 @@ export function createRain(scene: Scene) {
       attribute vec2 uv;
       uniform mat4 view, projection;
       uniform vec3 eye;
-      uniform float time, density, wet;
+      uniform float time, density, wet, downpour;
       uniform vec4 cars[4];
       uniform float speeds[4];
       uniform float slips[4];
@@ -67,8 +67,8 @@ export function createRain(scene: Scene) {
           vec3 origin=vec3(position.x,fract(seed*37.),position.y)*volume + vec3(2.,-19.,0.)*time;
           p=eye + mod(origin-eye+volume*.5,volume)-volume*.5;
           float distanceToEye=length(p-eye);
-          opacity=.33*wet*smoothstep(1.3,4.,distanceToEye)*(1.-smoothstep(13.,20.,distanceToEye));
-          size=vec2(.009+.001*distanceToEye,.11+position.x*.14);
+          opacity=(.33+.18*downpour)*wet*smoothstep(1.3,4.,distanceToEye)*(1.-smoothstep(13.,20.,distanceToEye));
+          size=vec2(.009+.001*distanceToEye,.11+position.x*.14+.1*downpour);
         } else {
           int index=int(id);
           vec4 car=cars[index];
@@ -87,7 +87,7 @@ export function createRain(scene: Scene) {
         }
         vec4 v=view*vec4(p,1.);
         v.xy+=uv*size;
-        if (id<0.) v.x-=uv.y*.019;
+        if (id<0.) v.x-=uv.y*(.019+.05*downpour);
         gl_Position=projection*v;
       }`,
       fragmentSource: `
@@ -107,6 +107,7 @@ export function createRain(scene: Scene) {
         'eye',
         'density',
         'wet',
+        'downpour',
         'cars',
         'speeds',
         'slips',
@@ -125,7 +126,8 @@ export function createRain(scene: Scene) {
     dt: number,
     wet: number,
     density: number,
-    cars: readonly WeatherCar[]
+    cars: readonly WeatherCar[],
+    downpour: number
   ) => {
     const camera = scene.activeCamera;
     mesh.setEnabled(wet > 0 && !!camera);
@@ -152,6 +154,7 @@ export function createRain(scene: Scene) {
       .setVector3('eye', camera.position)
       .setFloat('time', time)
       .setFloat('wet', wet)
+      .setFloat('downpour', downpour)
       .setFloat('density', density)
       .setArray4('cars', poses)
       .setFloats('slips', slips)

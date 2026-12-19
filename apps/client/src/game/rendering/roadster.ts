@@ -5,7 +5,8 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import type { VehicleHandling } from '@game/content';
+import { playableVehicles, type VehicleId } from '@game/content';
+import { cabin, coupes, coupeTrim } from './coupes.ts';
 
 type Point = [number, number, number];
 const { cos, sin, PI } = Math;
@@ -18,7 +19,7 @@ const track = 0.722;
 const radius = 0.312;
 
 // Each batch becomes one indexed draw. Closed sections share their seam normals.
-class Surface {
+export class Surface {
   private positions: number[] = [];
   private colors: number[] = [];
   private indices: number[] = [];
@@ -142,13 +143,15 @@ function stations() {
   return result.concat(1.61, 1.73, 1.83, 1.91, 1.955, 1.975);
 }
 
-function section(z: number): Point[] {
+function section(z: number, id: VehicleId): Point[] {
+  const profile = id === 'mx5' ? undefined : coupes[id];
   const distance = Math.abs(z) - axle;
   const flare = Math.exp(-((distance / 0.51) ** 2));
   const taper = Math.max(0, (Math.abs(z) - 1.48) / 0.495) ** 2;
   const nose = z > 0 ? taper : 0;
-  const width = 0.794 + 0.046 * flare - 0.091 * taper;
-  const deck = 0.764 - 0.025 * z - 0.145 * nose + 0.023 * taper;
+  const width = 0.794 + 0.046 * flare - (profile?.taper ?? 0.091) * taper;
+  const deck =
+    0.764 + (profile?.belt ?? 0) - 0.025 * z - 0.145 * nose + 0.023 * taper;
   const shoulder = deck + 0.084 * flare - 0.012;
   const opening = Math.abs(distance) <= 0.354001;
   const sill = opening
@@ -171,8 +174,8 @@ function section(z: number): Point[] {
   ];
 }
 
-function shell(paint: Surface, trim: Surface) {
-  const slices = stations().map(section);
+function shell(paint: Surface, trim: Surface, id: VehicleId) {
+  const slices = stations().map((z) => section(z, id));
   for (const s of [-1, 1]) {
     const panel = (from: number, to: number, first: number, last: number) => {
       paint.grid(
@@ -186,11 +189,13 @@ function shell(paint: Surface, trim: Surface) {
         s < 0
       );
     };
-    const rear = slices.findIndex((row) => row[0]![2] === -0.74);
-    const front = slices.findIndex((row) => row[0]![2] === 0.38);
-    panel(0, slices.length - 1, 3, 10);
-    panel(0, rear, 0, 3);
-    panel(front, slices.length - 1, 0, 3);
+    if (id === 'mx5') {
+      const rear = slices.findIndex((row) => row[0]![2] === -0.74);
+      const front = slices.findIndex((row) => row[0]![2] === 0.38);
+      panel(0, slices.length - 1, 3, 10);
+      panel(0, rear, 0, 3);
+      panel(front, slices.length - 1, 0, 3);
+    } else panel(0, slices.length - 1, 0, 10);
     trim.grid(
       2,
       slices.length - 1,
@@ -206,7 +211,7 @@ function shell(paint: Surface, trim: Surface) {
     paint.oval(0xffffff, [s * 0.804, 0.651, -0.49], [0.02, 0.013, 0.071]);
   }
   for (const end of [-1, 1]) {
-    const row = section(end * 1.975);
+    const row = section(end * 1.975, id);
     for (const s of [-1, 1]) {
       paint.grid(
         row.length - 1,
@@ -223,7 +228,7 @@ function shell(paint: Surface, trim: Surface) {
   trim.oval(rubber, [0, 0.32, 0], [0.57, 0.18, 1.84]);
 }
 
-function wheelGeometry() {
+function wheelGeometry(spokes: number) {
   const wheel = new Surface();
   // Axial offset and radius, from the outer bead across the tread to the inner bead.
   const profile = [
@@ -263,13 +268,13 @@ function wheelGeometry() {
   rim(0x616371, 0.091, 0.07, 0.163);
   rim(alloy, 0.115, 0, 0.044);
   rim(rubber, 0.116, 0, 0.023);
-  for (let i = 0; i < 10; i++) {
-    const a = (tau * i) / 10;
+  for (let i = 0; i < spokes; i++) {
+    const a = (tau * i) / spokes;
     wheel.bar(
       alloy,
       [0.106, 0.032 * cos(a), 0.032 * sin(a)],
       [0.1, 0.213 * cos(a + 0.19), 0.213 * sin(a + 0.19)],
-      0.012
+      0.12 / spokes
     );
   }
   return wheel;
@@ -370,6 +375,7 @@ function cockpit(paint: Surface, trim: Surface, glass: Surface) {
 }
 
 function fascia(
+  id: VehicleId,
   paint: Surface,
   trim: Surface,
   lights: Surface,
@@ -377,7 +383,8 @@ function fascia(
 ) {
   // Rear valance, diffuser, recessed plate and ducktail.
   paint.oval(0xffffff, [0, 0.423, -1.932], [0.741, 0.185, 0.095], 0.54);
-  paint.oval(0xffffff, [0, 0.835, -1.901], [0.665, 0.028, 0.099], 0.56);
+  const belt = id === 'mx5' ? 0 : coupes[id].belt;
+  paint.oval(0xffffff, [0, 0.835 + belt, -1.901], [0.665, 0.028, 0.099], 0.56);
   trim.oval(rubber, [0, 0.226, -1.94], [0.676, 0.093, 0.078]);
   for (const x of [-0.3, -0.15, 0, 0.15, 0.3]) {
     trim.oval(0x30303a, [x, 0.213, -1.993], [0.01, 0.077, 0.039]);
@@ -407,38 +414,42 @@ function fascia(
       );
     }
   });
-  trim.oval(rubber, [0, 0.799, -1.978], [0.181, 0.021, 0.016]);
-  brakes.oval(0xffffff, [0, 0.799, -1.995], [0.159, 0.012, 0.006]);
+  trim.oval(rubber, [0, 0.799 + belt, -1.978], [0.181, 0.021, 0.016]);
+  brakes.oval(0xffffff, [0, 0.799 + belt, -1.995], [0.159, 0.012, 0.006]);
   trim.oval(rubber, [0, 0.368, 1.972], [0.468, 0.147, 0.035], 0.63);
   for (const y of [0.303, 0.361, 0.419]) {
     trim.bar(0x454451, [-0.413, y, 2.007], [0.413, y, 2.007], 0.009);
   }
+  if (id !== 'mx5') coupeTrim(id, paint, trim, lights, brakes);
+  else
+    for (const s of [-1, 1]) {
+      const x = s * 0.446;
+      trim.oval(0x370e21, [s * 0.541, 0.674, -1.977], [0.174, 0.055, 0.022]);
+      lights.oval(0xff5634, [s * 0.592, 0.677, -2], [0.105, 0.018, 0.009]);
+      trim.oval(rubber, [x, 0.673, -1.99], [0.107, 0.107, 0.032], 1);
+      trim.oval(0x701125, [x, 0.673, -2.012], [0.093, 0.093, 0.02], 1);
+      brakes.grid(
+        32,
+        1,
+        0xffffff,
+        (u, v) => {
+          const r = 0.089 - 0.033 * v;
+          return [x + r * cos(tau * u), 0.673 + r * sin(tau * u), -2.035];
+        },
+        false,
+        true
+      );
+      trim.oval(0x331328, [x, 0.673, -2.028], [0.049, 0.049, 0.009], 1);
+      trim.oval(0x9e2131, [s * 0.594, 0.346, -2.01], [0.077, 0.017, 0.016]);
+      trim.oval(rubber, [s * 0.529, 0.534, 1.974], [0.168, 0.052, 0.045], 0.84);
+      lights.oval(
+        0xffefd2,
+        [s * 0.533, 0.539, 2.007],
+        [0.131, 0.022, 0.021],
+        0.8
+      );
+    }
   for (const s of [-1, 1]) {
-    const x = s * 0.446;
-    trim.oval(0x370e21, [s * 0.541, 0.674, -1.977], [0.174, 0.055, 0.022]);
-    lights.oval(0xff5634, [s * 0.592, 0.677, -2], [0.105, 0.018, 0.009]);
-    trim.oval(rubber, [x, 0.673, -1.99], [0.107, 0.107, 0.032], 1);
-    trim.oval(0x701125, [x, 0.673, -2.012], [0.093, 0.093, 0.02], 1);
-    brakes.grid(
-      32,
-      1,
-      0xffffff,
-      (u, v) => {
-        const r = 0.089 - 0.033 * v;
-        return [x + r * cos(tau * u), 0.673 + r * sin(tau * u), -2.035];
-      },
-      false,
-      true
-    );
-    trim.oval(0x331328, [x, 0.673, -2.028], [0.049, 0.049, 0.009], 1);
-    trim.oval(0x9e2131, [s * 0.594, 0.346, -2.01], [0.077, 0.017, 0.016]);
-    trim.oval(rubber, [s * 0.529, 0.534, 1.974], [0.168, 0.052, 0.045], 0.84);
-    lights.oval(
-      0xffefd2,
-      [s * 0.533, 0.539, 2.007],
-      [0.131, 0.022, 0.021],
-      0.8
-    );
     // Rolled metal exhaust tips with dark bores.
     const pipe = s * 0.488;
     trim.grid(
@@ -517,11 +528,31 @@ export function updateRoadster(
     wheel.rotation.y =
       (left ? PI : 0) + (wheel.position.z > 0 ? steering * 0.44 : 0);
     wheel.rotation.x =
-      (wheel.rotation.x + ((left ? -1 : 1) * travel) / radius) % tau;
+      (wheel.rotation.x + ((left ? -1 : 1) * travel) / wheel.position.y) % tau;
   }
 }
 
-export function createRoadsterFactory(scene: Scene, vehicle: VehicleHandling) {
+function bakeModel(scene: Scene, id: VehicleId) {
+  const paint = new Surface();
+  const trim = new Surface();
+  const glass = new Surface();
+  const lights = new Surface();
+  const brakes = new Surface();
+  shell(paint, trim, id);
+  if (id === 'mx5') cockpit(paint, trim, glass);
+  else cabin(id, paint, trim, glass);
+  fascia(id, paint, trim, lights, brakes);
+  return {
+    body: paint.bake(scene),
+    details: trim.bake(scene),
+    screen: glass.bake(scene),
+    lamps: lights.bake(scene),
+    tail: brakes.bake(scene),
+    wheel: wheelGeometry(id === 'mx5' ? 10 : coupes[id].spokes).bake(scene),
+  };
+}
+
+export function createCarFactory(scene: Scene) {
   function finish(name: string, color: string, gloss: number) {
     const material = new StandardMaterial(name, scene);
     material.diffuseColor = Color3.FromHexString(color);
@@ -541,6 +572,7 @@ export function createRoadsterFactory(scene: Scene, vehicle: VehicleHandling) {
   const windows = finish('windscreen', '#ffffff', 0.43);
   windows.alpha = 0.32;
   windows.backFaceCulling = false;
+  const tinted = finish('tinted glass', '#ffffff', 0.65);
   const shade = finish('contact', '#000000', 0);
   shade.disableLighting = true;
   const bulbs = finish('running lights', '#ffffff', 0);
@@ -550,28 +582,23 @@ export function createRoadsterFactory(scene: Scene, vehicle: VehicleHandling) {
   const bright = finish('braking', '#ff241c', 0.09);
   bright.emissiveColor = new Color3(1, 0.19, 0.09);
 
-  const paint = new Surface();
-  const trim = new Surface();
-  const glass = new Surface();
-  const lights = new Surface();
-  const brakes = new Surface();
-  shell(paint, trim);
-  cockpit(paint, trim, glass);
-  fascia(paint, trim, lights, brakes);
-  const body = paint.bake(scene);
-  const details = trim.bake(scene);
-  const screen = glass.bake(scene);
-  const lamps = lights.bake(scene);
-  const tail = brakes.bake(scene);
-  const wheel = wheelGeometry().bake(scene);
+  const models = new Map<VehicleId, ReturnType<typeof bakeModel>>();
   const shadow = contactShadow().bake(scene);
 
-  return (id: string, color = 0): TransformNode => {
+  return (id: string, color: number, vehicleId: VehicleId): TransformNode => {
+    let model = models.get(vehicleId);
+    if (!model) {
+      model = bakeModel(scene, vehicleId);
+      models.set(vehicleId, model);
+    }
+    const { body, details, screen, lamps, tail, wheel } = model;
+    const vehicle = playableVehicles[vehicleId].physics;
     const car = new TransformNode(id, scene);
-    car.scaling.set(vehicle.width / 1.68, 1, vehicle.length / 3.95);
+    const widthScale = vehicle.width / 1.68;
+    const lengthScale = vehicle.length / 3.95;
     body(car, 'body', paints[color] ?? orange);
     details(car, 'trim', satin);
-    screen(car, 'windscreen', windows);
+    screen(car, 'windscreen', vehicleId === 'mx5' ? windows : tinted);
     lamps(car, 'lamps', bulbs);
     const wheels: Mesh[] = [];
     movingParts.set(car, {
@@ -581,12 +608,22 @@ export function createRoadsterFactory(scene: Scene, vehicle: VehicleHandling) {
       wheels,
     });
     shadow(car, 'contact', shade).hasVertexAlpha = true;
+    // Scale the panels before adding the hubs so longer bodies keep round tyres.
+    for (const panel of car.getChildMeshes()) {
+      panel.scaling.set(widthScale, 1, lengthScale);
+    }
+    const tyreScale = vehicleId === 'mx5' ? 1 : 1.05;
     for (const s of [-1, 1]) {
       for (const z of [-axle, axle]) {
         const name = `wheel_${z > 0 ? 'f' : 'r'}${s > 0 ? 'r' : 'l'}`;
         const hub = wheel(car, name, matte);
         wheels.push(hub);
-        hub.position.set(s * track, radius, z);
+        hub.scaling.set(widthScale, tyreScale, tyreScale);
+        hub.position.set(
+          s * track * widthScale,
+          radius * tyreScale,
+          z * lengthScale
+        );
         if (s < 0) hub.rotation.y = PI;
       }
     }

@@ -17,7 +17,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run --exclude \"tests/e2e/**\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "test:e2e:visual": "playwright test --config tests/e2e/visual.config.ts",
+    "test:e2e:perf": "playwright test --config tests/e2e/production.config.ts",
+    "test:e2e:acceptance": "playwright test --config tests/e2e/acceptance.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

@@ -6,17 +6,27 @@ export interface PhysicsSettings {
   gravity: number;
 }
 
+interface WeatherProfile {
+  id: string;
+  next: readonly [number, ...number[]];
+  grip: number;
+  wetness: number;
+  clouds: number;
+  downpour: number;
+  storm: number;
+}
+
 export interface EnvironmentSettings {
   initialHour: number;
   secondsPerHour: number;
   minHoldSeconds: number;
   maxHoldSeconds: number;
   transitionSeconds: number;
-  rainGrip: number;
+  weather: readonly WeatherProfile[];
 }
 
 export const settings = {
-  contentVersion: 7,
+  contentVersion: 8,
   maxPlayers: 4,
   physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,
   environment: {
@@ -25,7 +35,54 @@ export const settings = {
     minHoldSeconds: 120,
     maxHoldSeconds: 240,
     transitionSeconds: 20,
-    rainGrip: 0.82,
+    // Indices are wire IDs. Zero is also the initial weather.
+    weather: [
+      {
+        id: 'clear',
+        next: [1, 2],
+        grip: 1,
+        wetness: 0,
+        clouds: 0,
+        downpour: 0,
+        storm: 0,
+      },
+      {
+        id: 'sun-rain',
+        next: [0, 2],
+        grip: 0.82,
+        wetness: 1,
+        clouds: 0,
+        downpour: 0,
+        storm: 0,
+      },
+      {
+        id: 'cloudy',
+        next: [0, 1, 3],
+        grip: 0.97,
+        wetness: 0,
+        clouds: 1,
+        downpour: 0,
+        storm: 0,
+      },
+      {
+        id: 'heavy-rain',
+        next: [2, 4],
+        grip: 0.72,
+        wetness: 1,
+        clouds: 1,
+        downpour: 1,
+        storm: 0,
+      },
+      {
+        id: 'storm',
+        next: [3],
+        grip: 0.65,
+        wetness: 1,
+        clouds: 1,
+        downpour: 1,
+        storm: 1,
+      },
+    ],
   } satisfies EnvironmentSettings,
   race: {
     activationRadius: 15,

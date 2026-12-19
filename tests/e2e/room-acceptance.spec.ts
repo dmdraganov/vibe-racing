@@ -2,6 +2,7 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { content } from '@game/content';
 import { buildRoadWorld } from '@game/core';
+import { saveMetrics } from './report.ts';
 import type { RoomObservation } from '../../apps/client/src/scenes/drive-observer.ts';
 
 const { route } = buildRoadWorld(
@@ -449,20 +450,13 @@ for (const { players, delay, scenario } of cases) {
             await logTable(field, []);
           }
         } finally {
-          await info.attach('p04-run', {
-            contentType: 'application/json',
-            body: JSON.stringify(
-              {
-                scenario,
-                players,
-                attempt,
-                delayMs,
-                browser: browser.version(),
-                events,
-              },
-              null,
-              2
-            ),
+          await saveMetrics(info, 'p04-run', {
+            scenario,
+            players,
+            attempt,
+            delayMs,
+            browser: browser.version(),
+            events,
           });
         }
       });

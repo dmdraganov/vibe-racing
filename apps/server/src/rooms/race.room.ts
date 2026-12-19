@@ -1,5 +1,12 @@
 import { ErrorCode, Room, ServerError, type Client } from '@colyseus/core';
-import { content, settings, type RoadPose } from '@game/content';
+import {
+  content,
+  isVehicleId,
+  playableVehicles,
+  settings,
+  type RoadPose,
+  type VehicleId,
+} from '@game/content';
 import {
   advanceWeather,
   buildRoadWorld,
@@ -11,7 +18,6 @@ import {
   type FreeDrive,
 } from '@game/core';
 import {
-  isCompatibleJoin,
   isInputPacket,
   raceMessages,
   raceNetwork,
@@ -105,19 +111,21 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   }
 
   onAuth(_client: Client, value: unknown) {
-    if (!isCompatibleJoin(value, settings.contentVersion)) {
-      throw new ServerError(ErrorCode.AUTH_FAILED, 'content-version');
-    }
-    const options = readRaceJoin(value, settings.contentVersion);
-    if (!options) throw new ServerError(ErrorCode.AUTH_FAILED, 'player-name');
+    const options = readRaceJoin(value, settings.contentVersion, isVehicleId);
+    if (typeof options === 'string')
+      throw new ServerError(ErrorCode.AUTH_FAILED, options);
     return options;
   }
 
-  async onJoin(client: Client, _value: unknown, { name }: RaceJoinOptions) {
+  async onJoin(
+    client: Client,
+    _value: unknown,
+    { name, vehicleId }: RaceJoinOptions<VehicleId>
+  ) {
     const drive = await createFreeDrive(
       settings.physics,
       circuit.area,
-      content.vehicles.mx5.physics,
+      playableVehicles[vehicleId].physics,
       settings.nitro,
       content.surfaces[config.surface].grip
     );
@@ -133,6 +141,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     );
     const player = new RacePlayerState();
     player.name = name;
+    player.vehicleId = vehicleId;
     player.color = color;
     const session: DriverSession = {
       player,
@@ -176,7 +185,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     return [...this.drivers].flatMap(([id, { player, drive }]) => {
       const position = drive.getState();
       return this.race.inStartZone(position)
-        ? [{ id, name: player.name, position }]
+        ? [{ id, name: player.name, vehicleId: player.vehicleId, position }]
         : [];
     });
   }
@@ -380,6 +389,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
           new RaceResultState({
             playerId: result.id,
             name: result.name,
+            vehicleId: result.vehicleId,
             place: result.place ?? 0,
             completedLaps: result.completedLaps,
             elapsedSeconds: result.elapsedSeconds,

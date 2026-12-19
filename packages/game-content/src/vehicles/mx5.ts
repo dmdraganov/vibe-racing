@@ -3,6 +3,10 @@ import type { VehicleConfig } from '../types/vehicle.ts';
 export const mx5 = {
   id: 'mx5',
   name: 'Mazda MX-5 NA',
+  class: 'C',
+  drivetrain: 'RWD',
+  horsepower: 135,
+  price: 0,
   physics: {
     mass: 980,
     width: 1.68,
@@ -17,4 +21,4 @@ export const mx5 = {
     lateralDamping: 5.4,
     handbrakeGrip: 0.3,
   },
-} satisfies VehicleConfig;
+} as const satisfies VehicleConfig;

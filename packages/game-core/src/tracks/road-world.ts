@@ -4,72 +4,103 @@ import type {
   Position,
   RoadGraph,
   RoadWorldConfig,
-  TrackCollider,
 } from '@game/content';
 import { buildCircuit, roadBarrier, roundCorners } from './circuit.ts';
 import { createRoadRoute, offsetRoad } from './road.ts';
 
-function wallWithOpenings(
-  start: Position,
-  end: Position,
-  openings: Position[],
-  halfWidth: number
-): TrackCollider[] {
-  const dx = end[0] - start[0];
-  const dz = end[2] - start[2];
-  const length = Math.hypot(dx, dz);
-  const at = (s: number): Position => [
-    start[0] + (dx * s) / length,
-    0,
-    start[2] + (dz * s) / length,
-  ];
-  const hits = openings
-    .flatMap(([x, , z]) => {
-      const ox = x - start[0];
-      const oz = z - start[2];
-      const along = (ox * dx + oz * dz) / length;
-      const across = (ox * dz - oz * dx) / length;
-      return Math.abs(across) < 1e-5 && along > 0 && along < length
-        ? [along]
-        : [];
-    })
-    .sort((a, b) => a - b);
-  if (!hits.length) return [roadBarrier(start, end)];
+type Axis = ReturnType<typeof createRoadRoute>;
+interface Road {
+  id: string;
+  road: Position[];
+  route: Axis;
+  closed: boolean;
+  openings: { station: number; side: number }[];
+}
 
-  const walls: TrackCollider[] = [];
-  let last = 0;
-  for (const hit of hits) {
-    if (hit - halfWidth <= last || hit + halfWidth >= length) {
-      throw new Error('A road junction must fit inside a straight section');
+// Paint and barriers use the same cuts, including on the parent of a branch.
+function roadEdges({ road, route, closed, openings }: Road, half: number) {
+  return [-1, 1].flatMap((side) => {
+    const cuts = openings.filter((cut) => cut.side === side);
+    if (!cuts.length) return [{ road, closed, side }];
+    let start = 0;
+    const edges = [];
+    for (const { station } of cuts) {
+      if (station - half <= start || station + half >= route.length)
+        throw new Error('Overlapping junctions or insufficient approach');
+      edges.push({
+        road: route.slice(start, station - half),
+        closed: false,
+        side,
+      });
+      start = station + half;
     }
-    walls.push(roadBarrier(at(last), at(hit - halfWidth)));
-    last = hit + halfWidth;
+    edges.push({ road: route.slice(start, route.length), closed: false, side });
+    return edges;
+  });
+}
+
+// Preserve horizontal vertices (including graph nodes) and level approaches.
+function withCrest(
+  axis: Position[],
+  height: number,
+  apron: number
+): Position[] {
+  const span = createRoadRoute(axis, false).length - 2 * apron;
+  if (
+    axis.some((p) => p[1] !== 0) ||
+    !(height > 0 && (Math.PI * height) / span < 0.07)
+  )
+    throw new Error('Invalid crest height or grade');
+  const result = [axis[0]!];
+  let station = 0;
+  for (let i = 1; i < axis.length; i++) {
+    const [x, , z] = axis[i - 1]!;
+    const [ex, , ez] = axis[i]!;
+    const length = Math.hypot(ex - x, ez - z);
+    const steps = Math.ceil(length / 20);
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      const s = station + t * length - apron;
+      const y =
+        s <= 0 || s >= span ? 0 : height * Math.sin((Math.PI * s) / span) ** 2;
+      result.push(
+        step === steps ? [ex, y, ez] : [x + (ex - x) * t, y, z + (ez - z) * t]
+      );
+    }
+    station += length;
   }
-  walls.push(roadBarrier(at(last), end));
-  return walls;
+  return result;
 }
 
 export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
   const circuit = buildCircuit(track);
   const { route } = circuit;
   const { roadWidth: width, road, surface } = circuit.area;
-  const halfWidth = width / 2;
+  const half = width / 2;
   const graph: RoadGraph = { nodes: {}, sections: [] };
-  if (config.circuit[0]?.distance !== 0) {
-    throw new Error('The circuit must start at the start/finish line');
+  const ring: Road = { id: track.id, road, route, closed: true, openings: [] };
+  const roads = [ring];
+  const nodes = new Map<string, { parent: Road; station: number }>();
+  function register(
+    id: string,
+    position: Position,
+    parent: Road,
+    station: number
+  ) {
+    if (nodes.has(id) || id === '__proto__')
+      throw new Error(`Duplicate road node ${id}`);
+    graph.nodes[id] = position;
+    nodes.set(id, { parent, station });
   }
-  const { from, to, points } = config.link;
+  if (config.circuit[0]?.distance !== 0)
+    throw new Error('The circuit must start at the start/finish line');
   const circuitSections = config.circuit.map(
     ({ id, distance, district }, index) => {
       const next = config.circuit[index + 1];
-      if (
-        Object.hasOwn(graph.nodes, id) ||
-        !(distance < (next?.distance ?? route.length))
-      ) {
+      if (!(distance < (next?.distance ?? route.length)))
         throw new Error(`Invalid circuit road node ${id}`);
-      }
       const centerline = route.slice(distance, next?.distance ?? route.length);
-      graph.nodes[id] = centerline[0]!;
+      register(id, centerline[0]!, ring, distance);
       return {
         id: `circuit-${id}`,
         from: id,
@@ -83,88 +114,105 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
   );
   graph.sections.push(...circuitSections);
 
-  const start = graph.nodes[from];
-  const end = graph.nodes[to];
-  if (!start || !end || from === to || points.length < 2) {
-    throw new Error(
-      'The outer road must connect two different nodes on the circuit'
-    );
-  }
-  // Junction approaches meet the east side of the circuit at right angles.
-  const waypoints = points.map((point, index) => ({
-    ...point,
-    z: index === 0 ? start[2] : index === points.length - 1 ? end[2] : point.z,
-  }));
-  for (const [index, point] of waypoints.entries()) {
-    const previous = waypoints[index - 1];
-    if (previous?.x === point.x && previous.z === point.z) {
-      throw new Error('Consecutive road points must be distinct');
+  function approach(id: string, point: { x: number; z: number }) {
+    const node = nodes.get(id);
+    if (!node) throw new Error(`Unknown junction ${id}`);
+    const { parent, station } = node;
+    const [x, height, z] = graph.nodes[id]!;
+    const { rotation } = parent.route.at(station);
+    const dx = Math.cos(rotation);
+    const dz = -Math.sin(rotation);
+    const lateral = (point.x - x) * dx + (point.z - z) * dz;
+    const side = Math.sign(lateral);
+    // Snap rounded content coordinates to the exact normal of the through road.
+    if (
+      Math.abs(lateral) <= half ||
+      Math.abs((point.x - x) * dz - (point.z - z) * dx) > 0.1
+    )
+      throw new Error(`Expected perpendicular approach at ${id}`);
+    for (const delta of [-half, half]) {
+      const [px, py, pz] = parent.route.at(station + delta).position;
+      if (
+        Math.hypot(px - x + dz * delta, py - height, pz - z - dx * delta) > 1e-5
+      )
+        throw new Error(`Junction ${id} requires a flat straight`);
     }
+    parent.openings.push({ station, side });
+    point.x = x + lateral * dx;
+    point.z = z + lateral * dz;
+    return { x, z, height, radius: 0 };
   }
-  const link = roundCorners([
-    { x: start[0], z: start[2], radius: 0 },
-    ...waypoints,
-    { x: end[0], z: end[2], radius: 0 },
-  ]);
-  let previous = {
-    id: from,
-    district: circuitSections.find((section) => section.from === from)!
-      .district,
-  };
-  let offset = 0;
-  for (const point of waypoints) {
-    if (!point.node) continue;
-    const next = link.findIndex(([x, , z]) => x === point.x && z === point.z);
-    if (next <= offset || Object.hasOwn(graph.nodes, point.node.id)) {
-      throw new Error(`Invalid outer road node ${point.node.id}`);
-    }
-    graph.nodes[point.node.id] = link[next]!;
-    graph.sections.push({
-      id: `link-${previous.id}`,
-      from: previous.id,
-      to: point.node.id,
-      centerline: link.slice(offset, next + 1),
-      width,
-      surface,
-      district: previous.district,
-    });
-    offset = next;
-    previous = point.node;
-  }
-  graph.sections.push({
-    id: `link-${previous.id}`,
-    from: previous.id,
-    to,
-    centerline: link.slice(offset),
-    width,
-    surface,
-    district: previous.district,
-  });
 
-  const junctions = [start, end];
-  const linkRoute = createRoadRoute(link, false);
-  const linkRoad = linkRoute.slice(halfWidth, linkRoute.length - halfWidth);
-  const openings = junctions.map(([x, y, z]): Position => [
-    x + halfWidth,
-    y,
-    z,
-  ]);
-  const barriers = [-halfWidth, halfWidth].flatMap((side) => {
-    const boundary = offsetRoad(road, side);
-    const outer = offsetRoad(linkRoad, side, false);
-    return [
-      ...boundary.flatMap((point, index) =>
-        wallWithOpenings(
-          point,
-          boundary[(index + 1) % boundary.length]!,
-          openings,
-          halfWidth
-        )
-      ),
-      ...outer
-        .slice(0, -1)
-        .map((point, index) => roadBarrier(point, outer[index + 1]!)),
-    ];
+  for (const { id, from, to, points, district, crestHeight } of config.links) {
+    if (
+      from === to ||
+      points.length < 2 ||
+      roads.some((road) => road.id === id)
+    )
+      throw new Error(`Invalid road link ${id}`);
+    const waypoints = points.map((point) => ({ ...point }));
+    if (points.some(({ node, radius }) => node && radius !== 0))
+      throw new Error(`Road nodes must be on the centerline of ${id}`);
+    const start = approach(from, waypoints[0]!);
+    const end = approach(to, waypoints.at(-1)!);
+    const flat = roundCorners([start, ...waypoints, end]);
+    const axis =
+      crestHeight === undefined ? flat : withCrest(flat, crestHeight, 40);
+    for (const [a, b] of [
+      [axis[0]!, axis[1]!],
+      [axis.at(-1)!, axis.at(-2)!],
+    ] as const) {
+      if (a[1] !== b[1] || Math.hypot(a[0] - b[0], a[2] - b[2]) <= half)
+        throw new Error(`Insufficient flat approach on ${id}`);
+    }
+    const full = createRoadRoute(axis, false);
+    const road = full.slice(half, full.length - half);
+    const link: Road = {
+      id,
+      road,
+      route: createRoadRoute(road, false),
+      closed: false,
+      openings: [],
+    };
+    roads.push(link);
+    let previous = { id: from, district };
+    let offset = 0;
+    let station = -half;
+    function section(next: string, index: number) {
+      graph.sections.push({
+        id: `${id}-${previous.id}`,
+        from: previous.id,
+        to: next,
+        centerline: axis.slice(offset, index + 1),
+        width,
+        surface,
+        district: previous.district,
+      });
+      offset = index;
+    }
+    for (let i = 1; i < axis.length; i++) {
+      const [x, , z] = axis[i]!;
+      const [px, , pz] = axis[i - 1]!;
+      const length = Math.hypot(x - px, z - pz);
+      if (!(length > 0)) throw new Error(`Degenerate road segment on ${id}`);
+      station += length;
+      const node = waypoints.find(
+        (p) => p.node && p.x === x && p.z === z
+      )?.node;
+      if (!node) continue;
+      register(node.id, axis[i]!, link, station);
+      section(node.id, i);
+      previous = node;
+    }
+    section(to, axis.length - 1);
+  }
+  for (const { openings } of roads)
+    openings.sort((a, b) => a.station - b.station);
+  const edges = roads.flatMap((road) => roadEdges(road, half));
+  const barriers = edges.flatMap(({ road, closed, side }) => {
+    const edge = offsetRoad(road, side * half, closed);
+    if (closed) edge.push(edge[0]!);
+    return edge.slice(1).map((end, i) => roadBarrier(edge[i]!, end));
   });
   const area: DrivingAreaConfig = {
     ...circuit.area,
@@ -179,11 +227,8 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
     graph,
     circuitSections,
     halfSize: config.halfSize,
-    junctions,
-    junctionStations: config.circuit
-      .filter(({ id }) => id === from || id === to)
-      .map(({ distance }) => distance),
-    linkRoad,
+    roads,
+    edges,
   };
 }
 

@@ -1,16 +1,25 @@
-export interface VehicleConfig {
+interface VehicleBase {
   id: string;
   name: string;
   model?: `/assets/vehicles/${string}.glb`;
-  physics:
-    | VehicleHandling
-    | {
-        mass: number;
-        engineForce: number;
-        brakeForce: number;
-        maxSteeringAngle: number;
-        grip: number;
-      };
+}
+
+export interface VehicleConfig extends VehicleBase {
+  class: 'C' | 'B' | 'A' | 'S';
+  drivetrain: 'RWD' | 'AWD';
+  horsepower: number;
+  price: number;
+  physics: VehicleHandling;
+}
+
+export interface TestVehicleConfig extends VehicleBase {
+  physics: {
+    mass: number;
+    engineForce: number;
+    brakeForce: number;
+    maxSteeringAngle: number;
+    grip: number;
+  };
 }
 
 export interface VehicleHandling {

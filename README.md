@@ -1,44 +1,53 @@
 # AFTERLIGHT: STREET RACING
 
-Браузерные 3D-гонки до четырёх игроков. [Текущий этап](docs/PROGRESS.md) · [Правила игры](docs/GDD.md).
+Браузерные 3D-гонки до четырёх игроков. [Концепция](docs/CONCEPT.md) · [Прогресс](docs/PROGRESS.md) · [План](docs/PLAN.md) · [Правила](docs/GDD.md) · [Баланс](docs/BALANCE.md) · [Графика](docs/ART_DIRECTION.md) · [Архитектура](docs/ARCHITECTURE.md)
 
 ## Запуск
 
-На Node.js 24 выполни в корне `npm ci`, затем `npm run dev` и открой [localhost:5173](http://localhost:5173). Сервер слушает `:2567`; для смены порта скопируй `.env.example` в `.env` и задай `PORT`. База данных для игры пока не нужна.
+Node.js 24. В корне выполни `npm ci`, затем `npm run dev`. Открой [localhost:5173](http://localhost:5173). Сервер — `:2567`; другой `PORT` задай в `.env` по образцу `.env.example`. База данных пока не нужна.
 
-Управление — WASD или стрелки, ручник — Space, нитро — Shift, сброс — R. Esc ставит одиночную игру на паузу и открывает меню в онлайне.
-
-В «Настройках» главного меню и меню Esc можно выбрать качество графики, отрегулировать общую громкость, эффекты и музыку или отключить звук. Выбор сохраняется в браузере. В новой сессии полдень, сутки длятся 24 минуты. Когда асфальт намокает, начинай тормозить раньше. В комнате у всех игроков одинаковые время и погода.
+**Управление:** WASD или стрелки, Space — ручник, Shift — нитро, R — сброс, E — старт у арки, Esc — меню и одиночная пауза. В меню доступны пять машин, графика и звук. Настройки сохраняются в браузере, выбор машины — до перезагрузки.
 
 ### Одиночная игра
 
-Без игрового сервера запусти `npm run dev -w @game/client`. «Свободная езда» открывает Afterlight Bay у стартовой арки (клетчатый флаг на мини-карте). «Заезд на время» сразу запускает два круга Bay Circuit на Mazda MX-5 NA; тот же заезд можно начать клавишей E у арки. После финиша «Продолжить езду» возвращает к арке.
+Без сервера: `npm run dev -w @game/client`. «Свободная езда» начинается у арки Bay Circuit (клетчатый флаг на карте), «Заезд на время» сразу запускает два круга. «Продолжить езду» возвращает к арке.
 
 ### Онлайн с друзьями
 
-После `npm run build` и `npm start` игроки в одной сети открывают `http://<адрес компьютера с игрой>:2567`, если порт доступен. Для игры через интернет нужен общий доступный адрес с поддержкой WebSocket.
-
-Введи имя, создай комнату и отправь друзьям **адрес игры и код**. Они открывают тот же адрес и входят по коду. Для старта хост нажимает E у арки, когда рядом есть хотя бы один другой игрок.
+Выполни `npm run build`, затем `npm start`. В локальной сети открой `http://<адрес компьютера с игрой>:2567`, для интернета нужен общий адрес с WebSocket. Введи имя, создай комнату и отправь друзьям **адрес и код**. Хост нажимает E у арки, когда рядом есть ещё хотя бы один игрок.
 
 ## Проверки и сборка
 
-- Проверки: `npm run lint`, `npm run typecheck`, `npm test` (Vitest).
-- E2E: один раз `npx playwright install chromium --only-shell`, затем `npm run test:e2e` (Playwright). Для запуска основных сценариев с GPU на Linux — `E2E_BAY_GPU=1 npm run test:e2e`. Переменная `E2E_OFFLINE=1` запускает сценарии одиночной игры с одним Vite. Тестовые порты настраиваются через `E2E_CLIENT_PORT` и `E2E_SERVER_PORT`.
-- Приёмка в реальном времени: `E2E_ROOM_ACCEPTANCE=1 npm run test:e2e -- room-acceptance --workers=1` для матрицы комнат; `E2E_OFFLINE=1 E2E_WORLD_ACCEPTANCE=1 npm run test:e2e -- world-acceptance --workers=1` для поездки через пять районов. Для сохранения замеров и кадров выбирай `--reporter=html`.
-- Свет и погода: `E2E_OFFLINE=1 E2E_LIGHTING=1 npm run test:e2e -- bay-circuit --workers=1` сохраняет кадры с заданным освещением при повторе ввода. `E2E_FOUR_CARS=1 npm run test:e2e -- four-cars --workers=1` измеряет частоту кадров в дождь с четырьмя локальными клиентами на GPU. Запускай эти сценарии отдельно.
-- Сборка: `npm run build` проверяет типы и собирает клиент. `npm start` запускает сервер и раздаёт сборку на `:2567`.
-- Docker: `docker compose up --build` — игра на `:2567`; `docker compose --profile db up --build` дополнительно запускает PostgreSQL.
+- Код: `npm run lint`, `npm run typecheck`, `npm test`. Сборка клиента с проверкой типов: `npm run build`.
+- Docker: `docker compose up --build` (порт 2567), с PostgreSQL — `docker compose --profile db up --build`.
+- E2E: один раз `npx playwright install chromium --only-shell`. Порты: `E2E_CLIENT_PORT`, `E2E_SERVER_PORT`. Быстрая проверка — `npm run test:e2e:smoke`, регрессия — `npm run test:e2e`.
+- Один сценарий: `npm run test:e2e -- online-race -g "мини-карты"`. Повтор ошибок: `--last-failed`, последовательный запуск: `--workers=1`, без сервера: `E2E_OFFLINE=1 npm run test:e2e`.
+
+### Приёмка и замеры
+
+[Сценарии](docs/GDD.md#11-приёмка-p0) · [Визуальные критерии](docs/ART_DIRECTION.md#проверка-в-игре) · [Цели FPS](docs/GDD.md#10-hud-и-производительность). Запиши в [прогресс](docs/PROGRESS.md) дату, сборку, условия и результат. В функциональных тестах ограничена отрисовка и ускорен сетевой повтор. **Не публикуй тестовый сервер с управляющими маршрутами.**
+
+Наборы запускай отдельно. HTML — `playwright-report/`, JSON — `test-results/` (подкаталоги `visual`, `perf`, `soak`, `acceptance`, `reference` перезаписываются). Примеры для POSIX; `E2E_QUALITY=low|medium|high` выбирает качество.
+
+- `npm run test:e2e:acceptance` — пять районов и 36 сетевых сценариев в реальном времени. Фильтры: `E2E_OFFLINE=1 npm run test:e2e:acceptance -- world-acceptance` или `npm run test:e2e:acceptance -- room-acceptance -g "finished-host"`.
+- `E2E_BAY_GPU=1 npm run test:e2e:visual` — графика и HUD на GPU. Полная отрисовка повтора: `E2E_OFFLINE=1 E2E_LIGHTING=1 npm run test:e2e -- bay-circuit`. Подмена погоды и времени только визуальная.
+- `E2E_OFFLINE=1 E2E_AUDIO_SAMPLE=1 npm run test:e2e -- audio.spec.ts --output=test-results/audio` — `driving-mix.wav` (20 с). На фоне музыки проверь отсчёт, разгон, дождь, занос, удар, нитро и финиш. Повтори в игре с изменением громкости.
+- `npm run test:e2e:perf` — сборка, смена режимов, загрузка и FPS. Установи Chrome, Edge (`E2E_EDGE_PATH` для своего пути) и Firefox (`npx playwright install firefox`). Для 10 минут движения: `E2E_SOAK=1 E2E_QUALITY=medium npm run test:e2e:perf -- --project=chrome production.spec`. Не меняй вкладку; после сна компьютера повтори замер.
+- Прямая: `E2E_OFFLINE=1 E2E_BAY_GPU=1 E2E_BAY_REFERENCE=1 npm run test:e2e -- bay-reference`. Четыре машины в дождь: `E2E_FOUR_CARS=1 npm run test:e2e -- four-cars`. Для грозы в 22:00 добавь перед командой `E2E_NIGHT_STORM=1` (включая физику).
+- Поездка без снимков: `E2E_OFFLINE=1 E2E_BAY_GPU=1 E2E_WORLD_FPS=1 npm run test:e2e:acceptance -- world-acceptance`. `E2E_WORLD_LIGHTING=1` меняет только картинку: до центра дождь, до порта ночь, иначе полдень.
+
+Измеряй на GPU в реальном времени без фоновых тестов. Укажи CPU, GPU, ОС, браузер и версию, частоту дисплея, размеры окна и рендера, дополнительные клиенты. Сравни три качества при 1920×1080 в трёх браузерах. Для коротких сравнений бери медиану трёх прогонов (`--repeat-each=3`): FPS, p95/p99 интервала кадров в мс, число пауз свыше 50 мс. При холодной загрузке считай байты до меню и суммарно до движения, проверяй пропуски.
+
+В длинном тесте `activeMs` — время движения, `elapsedMs` и `wallElapsedMs` — время по часам браузера и системы. Расхождение часов или пауза между кадрами свыше 5 с прерывают замер. На macOS можно поставить `caffeinate -i` перед `npm`. Отклик до `requestAnimationFrame` не включает вывод на экран, JS heap не охватывает всю память физики и GPU. Успешный сбор метрик сам по себе не подтверждает достижение целей.
 
 ## Технологический стек
 
-TypeScript и npm Workspaces; Vite и Babylon.js на клиенте, Colyseus и Express на сервере, Rapier в общем ядре. Версии зависимостей указаны в `package.json` пакетов и `package-lock.json`.
+TypeScript, npm Workspaces, Vite, Babylon.js, Colyseus, Express и Rapier. Версии — в `package-lock.json`.
 
 ## Инструменты для 3D-моделей
 
-Для разработки моделей после `npm ci` используй [game-assets](.agents/skills/game-assets/SKILL.md). Версии инструментов берутся из зависимостей проекта и файла блокировки. В корне проверь `npx --no-install gltf-transform --version`. В списке MCP для выбранного инструмента должны быть `eval`, `inspect`, `tx`, `export`. Для проверки достаточно вызвать `inspect` в пустой рабочей сессии и убедиться, что сервер отвечает.
-
-Если MCP недоступен, проверь локальную установку и перезапусти подключение в редакторе. Анализ и валидация готового GLB доступны через локальный CLI. Для операций с сеткой используй локальный CLI того же выпуска по справочнику пакета или укажи, какой шаг заблокирован. Не устанавливай другую версию автоматически.
+После `npm ci` проверь `npx --no-install gltf-transform --version` и наличие `eval`, `inspect`, `tx`, `export` в MCP. Вызови `inspect` в пустой сессии. При сбое проверь установку и перезапусти подключение. Для GLB доступен локальный CLI той же версии; не меняй её автоматически. Инструкция — [game-assets](.agents/skills/game-assets/SKILL.md).
 
 ## Context7 для Codex
 
-После `npm ci` добавь `CONTEXT7_API_KEY` из [настроек Context7](https://context7.com/dashboard?tab=settings) в `.env` в корне проекта. Запусти Codex из корня, подтверди доверие к проекту, если Codex спросит, и проверь `context7-local` через `/mcp`.
+После `npm ci` добавь [CONTEXT7_API_KEY](https://context7.com/dashboard?tab=settings) в корневой `.env`. Запусти Codex из корня, при запросе подтверди доверие и проверь `context7-local` через `/mcp`.

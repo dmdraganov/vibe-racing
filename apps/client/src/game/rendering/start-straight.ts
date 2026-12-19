@@ -1,6 +1,6 @@
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { createRoadRoute, type RoadWorld } from '@game/core';
+import type { RoadWorld } from '@game/core';
 import type { PlaceBox, Finish } from './bay-environment.ts';
 import { surface } from './bay-surfaces.ts';
 
@@ -146,13 +146,11 @@ export function addStartStraight(
       }
     }
   }
-  // Continue just the lighting along the circuit and the connecting road.
-  function lamps(axis: typeof world.route, start: number, end: number) {
+  for (const { route: axis, openings, closed } of world.roads) {
+    const start = closed ? 11 + Math.ceil((length - 11) / 32) * 32 : 43;
+    const end = axis.length - (closed ? 36 : 12);
     for (let d = start; d < end; d += 32) {
-      if (
-        axis === world.route &&
-        world.junctionStations.some((s) => Math.abs(d - s) < half + 2)
-      )
+      if (openings.some(({ station }) => Math.abs(d - station) < half + 2))
         continue;
       for (const side of [-1, 1]) {
         const {
@@ -175,13 +173,6 @@ export function addStartStraight(
       }
     }
   }
-  lamps(
-    world.route,
-    11 + Math.ceil((length - 11) / 32) * 32,
-    world.route.length - 36
-  );
-  const link = createRoadRoute(world.linkRoad, false);
-  lamps(link, 43, link.length - 12);
   box('start gantry', [x, 5.45, z], [2 * half + 3.1, 1.35, 1.75], steel);
   box('start floodlight', [x, 4.76, z - 0.8], [2 * half, 0.08, 0.13], light);
   const tileSize = half / 12;

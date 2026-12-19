@@ -1,4 +1,9 @@
-import { content, settings, type Position } from '@game/content';
+import {
+  content,
+  settings,
+  type Position,
+  type VehicleId,
+} from '@game/content';
 import {
   buildRoadWorld,
   createFreeDrive,
@@ -14,11 +19,11 @@ const world = buildRoadWorld(
   content.circuits['bay-circuit']
 );
 
-function openWorld() {
+function openWorld(vehicle: VehicleId = 'mx5') {
   return createFreeDrive(
     settings.physics,
     world.area,
-    content.vehicles.mx5.physics,
+    content.vehicles[vehicle].physics,
     settings.nitro,
     content.surfaces.asphalt.grip
   );
@@ -27,21 +32,56 @@ function openWorld() {
 test('съезды открыты, а вдоль кольца участки ограждения сохранены', async () => {
   const sim = await openWorld();
   try {
-    for (const [x, , z] of world.junctions) {
-      const east = { x: 1, y: 0, z: 0 };
-      expect(sim.castBarrierRay({ x, y: 0.5, z }, east, 20)).toBeUndefined();
-      expect(
-        sim.castBarrierRay({ x, y: 0.5, z: z + 11 }, east, 20)
-      ).toBeCloseTo(6.77, 2);
-      sim.place({ position: [x, 0, z], rotation: Math.PI / 2 });
-      for (let i = 0; i < 180; i++)
-        sim.step({ ...idleDrivingInput, throttle: true });
-      expect(sim.getState().x).toBeGreaterThan(x + 15);
+    for (const { route, openings } of world.roads) {
+      for (const { station, side } of openings) {
+        const {
+          position: [x, , z],
+          rotation,
+        } = route.at(station);
+        const yaw = rotation + (side * Math.PI) / 2;
+        const out = { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) };
+        expect(sim.castBarrierRay({ x, y: 0.5, z }, out, 20)).toBeUndefined();
+        for (const delta of [-11, 11]) {
+          const [px, , pz] = route.at(station + delta).position;
+          expect(
+            sim.castBarrierRay({ x: px, y: 0.5, z: pz }, out, 20)
+          ).toBeCloseTo(6.77, 2);
+        }
+        sim.place({ position: [x, 0, z], rotation: yaw });
+        for (let i = 0; i < 180; i++)
+          sim.step({ ...idleDrivingInput, throttle: true });
+        const state = sim.getState();
+        expect((state.x - x) * out.x + (state.z - z) * out.z).toBeGreaterThan(
+          15
+        );
+        const reset = sim.reset();
+        expect((reset.x - x) * out.z - (reset.z - z) * out.x).toBeCloseTo(0, 3);
+        expect((reset.x - x) * out.x + (reset.z - z) * out.z).toBeGreaterThan(
+          15
+        );
+        expect(reset.speed).toBe(0);
+        expect(sim.reset()).toEqual(reset);
+      }
+    }
+  } finally {
+    sim.dispose();
+  }
+});
+
+test('сброс сохраняет высоту на вершине summit и на обоих склонах', async () => {
+  const sim = await openWorld();
+  const { route } = world.roads.find((r) => r.id === 'summit')!;
+  try {
+    for (const fraction of [0.25, 0.5, 0.75]) {
+      const pose = route.at(route.length * fraction);
+      sim.place(route.at(route.length * fraction, 3));
       const reset = sim.reset();
-      expect(reset.z).toBeCloseTo(z, 3);
-      expect(reset.x).toBeGreaterThan(x + 15);
+      expect(reset.y).toBeCloseTo(pose.position[1], 1);
       expect(reset.speed).toBe(0);
-      expect(sim.reset()).toEqual(reset);
+      expect(sim.step({ ...idleDrivingInput, throttle: true }).y).toBeCloseTo(
+        reset.y,
+        1
+      );
     }
   } finally {
     sim.dispose();
@@ -51,7 +91,7 @@ test('съезды открыты, а вдоль кольца участки о�
 test('движение, отбойники и сброс сохраняют проезжий уровень на путепроводе', async () => {
   const sim = await openWorld();
   const throttle = { ...idleDrivingInput, throttle: true };
-  const crossingZ = world.junctions[0]![2];
+  const crossingZ = world.graph.nodes['north-junction']![2];
   try {
     sim.place({ position: [947, 0, -235], rotation: 0 });
     let high = sim.getState();
@@ -137,27 +177,41 @@ test('после удара у края дороги можно сбросить
   }
 });
 
-test.each([false, true])(
-  'внешний маршрут проезжается целиком, обратное направление: %s',
-  async (reverse) => {
-    const sim = await openWorld();
-    const [[x, , entry], [, , exit]] = world.junctions as [Position, Position];
-    const radius = 6;
-    const quarter = (centerZ: number, startAngle: number): Position[] =>
-      Array.from({ length: 10 }, (_, index) => {
-        const angle = startAngle + (index * Math.PI) / 18;
-        return [
-          x + radius * (1 + Math.cos(angle)),
-          0,
-          centerZ + radius * Math.sin(angle),
-        ];
-      });
+test.each(
+  world.roads
+    .filter((r) => !r.closed)
+    .flatMap(({ id, road }) =>
+      (Object.keys(content.vehicles) as VehicleId[])
+        .filter((vehicle) => id !== 'outer' || vehicle === 'mx5')
+        .flatMap((vehicle) =>
+          [false, true].map((reverse) => ({ id, road, reverse, vehicle }))
+        )
+    )
+)(
+  '$vehicle проходит маршрут $id целиком, обратное направление: $reverse',
+  async ({ road: link, reverse, vehicle }) => {
+    const sim = await openWorld(vehicle);
+    const approach = (start: Position, next: Position): Position[] => {
+      const yaw = Math.atan2(next[0] - start[0], next[2] - start[2]);
+      const dx = Math.sin(yaw),
+        dz = Math.cos(yaw);
+      const point = (along: number, lateral: number): Position => [
+        start[0] + (along - 7) * dx - lateral * dz,
+        0,
+        start[2] + (along - 7) * dz + lateral * dx,
+      ];
+      return [
+        point(0, 25),
+        ...Array.from({ length: 10 }, (_, index) => {
+          const angle = (index * Math.PI) / 18;
+          return point(6 * (1 - Math.cos(angle)), 6 * (1 - Math.sin(angle)));
+        }),
+      ];
+    };
     const road: Position[] = [
-      [x, 0, entry + 25],
-      ...quarter(entry + radius, Math.PI),
-      ...world.linkRoad,
-      ...quarter(exit - radius, Math.PI / 2),
-      [x, 0, exit - 25],
+      ...approach(link[0]!, link[1]!),
+      ...link,
+      ...approach(link.at(-1)!, link.at(-2)!).reverse(),
     ];
     if (reverse) road.reverse();
     const route = createRoadRoute(road, false);
@@ -191,6 +245,9 @@ test.each([false, true])(
         }
         station = nearest;
         expect(closest).toBeLessThan(world.area.roadWidth / 2);
+        expect(Math.abs(state.y - samples[station]!.position[1])).toBeLessThan(
+          0.25
+        );
         const junction = station < 48 || station > route.length - 48;
         const [x, , z] = route.at(
           station + Math.max(junction ? 2 : 5, state.speed * 0.53)

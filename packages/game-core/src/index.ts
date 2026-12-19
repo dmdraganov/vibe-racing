@@ -3,6 +3,7 @@ export {
   advanceWeather,
   createWeatherSchedule,
   environmentAt,
+  type Environment,
   type WeatherSchedule,
 } from './simulation/environment.ts';
 export {

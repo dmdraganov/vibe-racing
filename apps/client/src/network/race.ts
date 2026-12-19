@@ -1,12 +1,17 @@
 import { ErrorCode } from '@colyseus/sdk';
-import { settings } from '@game/content';
+import { settings, type VehicleId } from '@game/content';
 import { RaceRoomState, rooms, type RaceJoinOptions } from '@game/protocol';
 import { createGameClient } from './lobby.ts';
 
-export async function connectToRace(name: string, code?: string) {
+export async function connectToRace(
+  name: string,
+  vehicleId: VehicleId,
+  code?: string
+) {
   const client = createGameClient();
   const options = {
     name,
+    vehicleId,
     contentVersion: settings.contentVersion,
   } satisfies RaceJoinOptions;
   const room = code
@@ -24,6 +29,8 @@ export function raceConnectionError(error: unknown) {
     return 'Версии игры у клиента и сервера различаются. Обновите страницу.';
   if (message.includes('player-name'))
     return 'Введите имя длиной от 1 до 16 символов.';
+  if (message.includes('vehicle-id'))
+    return 'Машина недоступна. Выберите другую машину.';
   if (/room.*(?:is locked|is full)|no seats/i.test(message))
     return 'Комната заполнена.';
   if (

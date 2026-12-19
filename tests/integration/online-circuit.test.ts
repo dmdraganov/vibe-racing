@@ -1,4 +1,4 @@
-import { content, settings } from '@game/content';
+import { content, isVehicleId, playableVehicles, settings } from '@game/content';
 import { buildCircuit, createOnlineCircuit, type RaceGate } from '@game/core';
 import { isInputPacket, readRaceJoin } from '@game/protocol';
 import { expect, test } from 'vitest';
@@ -11,6 +11,7 @@ const tickRate = settings.physics.tickRate;
 const entrants = ['a', 'b', 'c', 'd'].map((id) => ({
   id,
   name: id,
+  vehicleId: id === 'd' ? '350z' : 'm3',
   position: start,
 }));
 
@@ -33,17 +34,26 @@ function cross(gate: RaceGate, before = 1, after = 1) {
   ] as const;
 }
 
-test('онлайн принимает имя и только корректные пакеты управления', () => {
+test('вход проверяет версию, имя и доступность машины в игровом каталоге', () => {
   const version = settings.contentVersion;
-  expect(
-    readRaceJoin({ name: ' Лев ', contentVersion: version }, version)?.name
-  ).toBe('Лев');
-  expect(
-    readRaceJoin({ name: 'Лев', contentVersion: version - 1 }, version)
-  ).toBeUndefined();
-  expect(
-    readRaceJoin({ name: ' ', contentVersion: version }, version)
-  ).toBeUndefined();
+  const join = (value: unknown) => readRaceJoin(value, version, isVehicleId);
+  const base = { name: ' Лев ', contentVersion: version };
+  for (const vehicleId of Object.keys(playableVehicles)) {
+    expect(join({ ...base, vehicleId, physics: {} })).toEqual({
+      name: 'Лев',
+      contentVersion: version,
+      vehicleId,
+    });
+  }
+  expect(join({ ...base, contentVersion: version - 1 })).toBe('content-version');
+  expect(join({ ...base, name: ' ', vehicleId: 'mx5' })).toBe('player-name');
+  expect(join(base)).toBe('vehicle-id');
+  for (const vehicleId of [null, 1, {}, '', 'sport', ' mx5', '__proto__']) {
+    expect(join({ ...base, vehicleId })).toBe('vehicle-id');
+  }
+});
+
+test('онлайн принимает только корректные пакеты управления', () => {
   const frame = {
     throttle: true,
     brake: false,
@@ -96,8 +106,14 @@ test('четыре участника получают места по итог�
     ['d', null],
   ]);
   expect(race.results[2]).toMatchObject({
+    vehicleId: 'm3',
     penaltySeconds: settings.race.resetPenaltySeconds,
     completedLaps: 2,
+  });
+  expect(race.results[3]).toMatchObject({
+    id: 'd',
+    vehicleId: '350z',
+    status: 'dnf',
   });
   expect(race.results[2]!.elapsedSeconds).toBeLessThan(
     race.results[0]!.elapsedSeconds

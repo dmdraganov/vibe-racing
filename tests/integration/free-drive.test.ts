@@ -49,7 +49,7 @@ test('MX-5 разгоняется, тормозит и переходит на �
   expect(reversing.speed).toBeGreaterThan(2);
 });
 
-test('на мокром асфальте тормозной путь возрастает примерно в 1,22 раза', async () => {
+test('тормозной путь на асфальте растёт обратно пропорционально сцеплению в каждую погоду', async () => {
   const drive = await setup();
   step(drive, 120, { throttle: true });
   const start = drive.snapshot();
@@ -62,10 +62,9 @@ test('на мокром асфальте тормозной путь возра�
     }
     throw new Error('Машина не остановилась за 2 с');
   };
-  expect(distance(settings.environment.rainGrip) / distance(1)).toBeCloseTo(
-    1.22,
-    1
-  );
+  const dry = distance(1);
+  for (const { id, grip } of settings.environment.weather)
+    expect(distance(grip) / dry, id).toBeCloseTo(1 / grip, 1);
 });
 
 test('руль плавно поворачивает машину в движении и возвращается в центр', async () => {

@@ -1,4 +1,10 @@
-export { content } from './catalog.ts';
+export {
+  content,
+  defaultVehicleId,
+  isVehicleId,
+  playableVehicles,
+  type VehicleId,
+} from './catalog.ts';
 export {
   settings,
   type EnvironmentSettings,
@@ -21,6 +27,7 @@ export type {
 } from './types/track.ts';
 export type {
   NitroConfig,
+  TestVehicleConfig,
   VehicleConfig,
   VehicleHandling,
 } from './types/vehicle.ts';

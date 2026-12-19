@@ -1,6 +1,7 @@
 import { connect } from './game.ts';
 import { openAudio } from './game/audio/driving-audio.ts';
 import { bindPreferences } from './ui/preferences.ts';
+import { bindGarage } from './ui/garage.ts';
 import { validPlayerName } from '@game/protocol';
 import './style.css';
 
@@ -16,6 +17,7 @@ const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
 const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
 bindPreferences();
+const selectedVehicle = bindGarage();
 
 try {
   playerName.value = localStorage.getItem('afterlight.playerName') ?? '';
@@ -60,7 +62,7 @@ async function enterDrive(
     const { showFreeDrive } = await import('./scenes/free-drive.ts');
     menu.hidden = true;
     drive.hidden = false;
-    await showFreeDrive(drive, mode, showMenu, audio);
+    await showFreeDrive(drive, mode, selectedVehicle(), showMenu, audio);
   } catch (error) {
     console.error(error);
     errorMessage.hidden = false;
@@ -106,7 +108,8 @@ online.addEventListener('submit', async (event) => {
     button?.focus();
   }
   try {
-    room = await connectToRace(name, code);
+    const vehicleId = selectedVehicle();
+    room = await connectToRace(name, vehicleId, code);
     const { showOnlineRace } = await import('./scenes/online-race.ts');
     try {
       localStorage.setItem('afterlight.playerName', name);
@@ -116,7 +119,7 @@ online.addEventListener('submit', async (event) => {
     joinCode.value = room.roomId;
     menu.hidden = true;
     drive.hidden = false;
-    await showOnlineRace(drive, room, back, audio);
+    await showOnlineRace(drive, room, vehicleId, back, audio);
   } catch (error) {
     if (room?.connection.isOpen) void room.leave();
     back(

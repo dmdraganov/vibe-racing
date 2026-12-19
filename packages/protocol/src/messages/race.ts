@@ -15,8 +15,11 @@ export const raceNetwork = {
   inputTimeoutMs: 500,
 } as const;
 
-export interface RaceJoinOptions extends JoinOptions {
+export interface RaceJoinOptions<
+  VehicleId extends string = string,
+> extends JoinOptions {
   name: string;
+  vehicleId: VehicleId;
 }
 
 export function validPlayerName(name: unknown): name is string {
@@ -28,17 +31,20 @@ export function validPlayerName(name: unknown): name is string {
   );
 }
 
-export function readRaceJoin(
+export function readRaceJoin<VehicleId extends string>(
   value: unknown,
-  version: number
-): RaceJoinOptions | undefined {
-  if (
-    !isCompatibleJoin(value, version) ||
-    !('name' in value) ||
-    !validPlayerName(value.name)
-  )
-    return;
-  return { contentVersion: version, name: value.name.trim() };
+  version: number,
+  isVehicleId: (value: unknown) => value is VehicleId
+): RaceJoinOptions<VehicleId> | 'content-version' | 'player-name' | 'vehicle-id' {
+  if (!isCompatibleJoin(value, version)) return 'content-version';
+  if (!('name' in value) || !validPlayerName(value.name)) return 'player-name';
+  if (!('vehicleId' in value) || !isVehicleId(value.vehicleId))
+    return 'vehicle-id';
+  return {
+    contentVersion: version,
+    name: value.name.trim(),
+    vehicleId: value.vehicleId,
+  };
 }
 
 export interface InputFrame {

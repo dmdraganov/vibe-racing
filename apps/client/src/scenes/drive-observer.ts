@@ -1,17 +1,25 @@
-import type { DriveState } from '@game/core';
+import type { DriveState, Environment } from '@game/core';
 
 export interface RoomObservation {
   pose: DriveState;
   status: string;
   tick: number;
   elapsedSeconds: number;
-  environment: { hour: number; wetness: number; grip: number };
+  environment: Environment;
 }
 
 declare global {
   interface Window {
     weatherRandom?: () => number;
-    previewLight?: { hour: number; wetness: number; particles: boolean };
+    skipReplayRender?: boolean;
+    limitRoomRendering?: boolean;
+    previewLight?: {
+      hour: number;
+      wetness: number;
+      particles: boolean;
+    } & Partial<
+      Pick<Environment, 'clouds' | 'downpour' | 'storm' | 'lightning'>
+    >;
     observeFreeDrive?: (read: () => DriveState) => void;
     observeRaceRoom?: (
       read: () => RoomObservation,

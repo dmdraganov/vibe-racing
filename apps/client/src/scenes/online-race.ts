@@ -1,5 +1,11 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { content, settings } from '@game/content';
+import {
+  content,
+  isVehicleId,
+  playableVehicles,
+  settings,
+  type VehicleId,
+} from '@game/content';
 import {
   buildRoadWorld,
   createFreeDrive,
@@ -32,11 +38,12 @@ const tickRate = settings.physics.tickRate;
 export async function showOnlineRace(
   screen: HTMLElement,
   room: RaceConnection,
+  vehicleId: VehicleId,
   onExit: (message?: string) => void,
   audio: AudioContext | undefined
 ) {
   const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
-  const vehicle = content.vehicles.mx5;
+  const vehicle = playableVehicles[vehicleId];
   const drive = await createFreeDrive(
     settings.physics,
     circuit.area,
@@ -57,7 +64,7 @@ export async function showOnlineRace(
       return createDrivingScene(
         canvas,
         circuit,
-        vehicle.physics,
+        vehicleId,
         room.state.players?.get(localId)?.color
       );
     } catch (error) {
@@ -80,6 +87,7 @@ export async function showOnlineRace(
     circuit
   );
   const panel = find('online-room');
+  const roomMessage = find('room-message');
   const labels = find('online-nametags');
   const position = find('online-position');
   const place = position.querySelector('b')!;
@@ -91,7 +99,13 @@ export async function showOnlineRace(
   const { signal } = events;
   applyQuality(engine, signal);
   const sound = drivingAudio(audio, signal);
-  const resize = new ResizeObserver(() => engine.resize());
+  let width = canvas.clientWidth;
+  let height = canvas.clientHeight;
+  const resize = new ResizeObserver(() => {
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    engine.resize();
+  });
   const rivals = new Map<
     string,
     {
@@ -106,6 +120,7 @@ export async function showOnlineRace(
   >();
   const identity = Matrix.Identity();
   const anchor = Vector3.Zero();
+  const point = Vector3.Zero();
   let accrued = 0;
   let lastRender = -Infinity;
   let lastMotion = performance.now();
@@ -147,7 +162,9 @@ export async function showOnlineRace(
       const values = [
         result.place ? String(result.place) : 'DNF',
         result.name,
-        vehicle.name,
+        isVehicleId(result.vehicleId)
+          ? playableVehicles[result.vehicleId].name
+          : '—',
         `${result.completedLaps}/${circuit.laps}`,
         formatTime(result.elapsedSeconds),
         `+${formatTime(result.penaltySeconds)}`,
@@ -171,7 +188,7 @@ export async function showOnlineRace(
     for (const [id, other] of state.players) {
       const host = id === state.hostId ? ' · хост' : '';
       names.push(other.name + host + (id === localId ? ' · вы' : ''));
-      if (id === localId) continue;
+      if (id === localId || !isVehicleId(other.vehicleId)) continue;
       let rival = rivals.get(id);
       if (!rival) {
         const tag = document.createElement('span');
@@ -180,7 +197,7 @@ export async function showOnlineRace(
         labels.append(tag);
         rival = {
           tag,
-          car: render.createCar(id, other.color),
+          car: render.createCar(id, other.color, other.vehicleId),
           color: other.color,
           speed: other.car.speed,
           tick: state.tick,
@@ -290,11 +307,6 @@ export async function showOnlineRace(
       });
     }
     map.draw(pose, markers);
-    const speed = String(Math.round(pose.speed * 3.6));
-    if (find('drive-speed').textContent !== speed)
-      find('drive-speed').textContent = speed;
-    nitro.value = pose.nitro;
-    nitro.classList.toggle('active', pose.nitroActive);
     const state = displayState();
     const ready = room.state.canStart && localId === room.state.hostId;
     hud.update(state, pose, ready && !menu.open, environment.hour);
@@ -302,7 +314,7 @@ export async function showOnlineRace(
       snapshot,
       keyboard.input.throttle,
       impact,
-      environment.wetness,
+      environment,
       state,
       outcome,
       !focused || menu.open
@@ -328,8 +340,15 @@ export async function showOnlineRace(
     ) {
       message = 'Участники смотрят результаты.';
     }
-    const roomMessage = find('room-message');
     if (roomMessage.textContent !== message) roomMessage.textContent = message;
+    // Functional multi-page tests only: leave input, prediction, audio, HUD and
+    // the server clock at their normal rate. No limit in the acceptance suite.
+    if (
+      import.meta.env.DEV &&
+      window.limitRoomRendering &&
+      now - lastRender < 150
+    )
+      return;
     // Keep input, prediction and the HUD live when the whole grid is parked.
     if (
       !environment.wetness &&
@@ -338,33 +357,31 @@ export async function showOnlineRace(
     )
       return;
     lastRender = now;
-    render.updateEnvironment(
-      environment.hour,
-      environment.wetness,
-      dt,
-      preferences.quality,
-      [{ ...snapshot, ...pose }, ...markers]
-    );
+    render.updateEnvironment(environment, dt, preferences.quality, [
+      { ...snapshot, ...pose },
+      ...markers,
+    ]);
     scene.render();
 
+    if (!rivals.size) return;
     const projection = scene.getTransformMatrix();
-    const viewport = scene.activeCamera!.viewport.toGlobal(
-      canvas.clientWidth,
-      canvas.clientHeight
-    );
+    const viewport = scene.activeCamera!.viewport.toGlobal(width, height);
     for (const { car: model, tag } of rivals.values()) {
       anchor.set(model.position.x, model.position.y + 1.65, model.position.z);
-      const point = Vector3.Project(anchor, identity, projection, viewport);
-      tag.hidden =
+      Vector3.ProjectToRef(anchor, identity, projection, viewport, point);
+      const outside =
         point.z < 0 ||
         point.z > 1 ||
         point.x < 0 ||
-        point.x > canvas.clientWidth ||
+        point.x > width ||
         point.y < 0 ||
-        point.y > canvas.clientHeight;
-      if (!tag.hidden) {
-        tag.style.left = `${Math.round(point.x)}px`;
-        tag.style.top = `${Math.round(point.y)}px`;
+        point.y > height;
+      if (tag.hidden !== outside) tag.hidden = outside;
+      if (!outside) {
+        const x = `${Math.round(point.x)}px`;
+        const y = `${Math.round(point.y)}px`;
+        if (tag.style.left !== x) tag.style.left = x;
+        if (tag.style.top !== y) tag.style.top = y;
       }
     }
   }

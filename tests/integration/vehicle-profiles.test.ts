@@ -1,0 +1,107 @@
+import {
+  content,
+  playableVehicles,
+  settings,
+  type VehicleId,
+} from '@game/content';
+import {
+  buildCircuit,
+  createFreeDrive,
+  idleDrivingInput,
+  type FreeDrive,
+} from '@game/core';
+import { expect, test } from 'vitest';
+
+const { area, route } = buildCircuit(content.circuits['bay-circuit']);
+const { tickRate } = settings.physics;
+const throttle = { ...idleDrivingInput, throttle: true };
+const brake = { ...idleDrivingInput, brake: true };
+
+async function setup(id: VehicleId) {
+  return createFreeDrive(
+    settings.physics,
+    { ...area, spawn: route.at(0) },
+    playableVehicles[id].physics,
+    settings.nitro,
+    content.surfaces.asphalt.grip
+  );
+}
+
+function measure(drive: FreeDrive, grip: number) {
+  for (let ticks = 1; ticks <= 15 * tickRate; ticks++) {
+    const start = drive.step(throttle, grip);
+    if (start.speed < 100 / 3.6) continue;
+    for (let i = 0; i < 6 * tickRate; i++) {
+      const state = drive.step(brake, grip);
+      if (state.speed < 0.2)
+        return { seconds: ticks / tickRate, meters: state.z - start.z };
+    }
+    throw new Error('Машина не остановилась за 6 с');
+  }
+  throw new Error('Машина не достигла 100 км/ч за 15 с');
+}
+
+const targets = { mx5: 9.4, m3: 5.4, '350z': 6.3, supra: 4.7, gtr: 3.7 };
+for (const { id } of Object.values(playableVehicles)) {
+  test(`${id}: пять повторов 0–100 и торможения на сухой и мокрой прямой`, async () => {
+    const drive = await setup(id);
+    try {
+      const start = drive.snapshot();
+      function repeat(grip: number) {
+        drive.restore(start);
+        const first = measure(drive, grip);
+        for (let i = 1; i < 5; i++) {
+          drive.restore(start);
+          expect(measure(drive, grip)).toEqual(first);
+        }
+        return first;
+      }
+      const clear = settings.environment.weather.find((p) => p.id === 'clear');
+      const rain = settings.environment.weather.find((p) => p.id === 'sun-rain');
+      if (!clear || !rain) throw new Error('Для замера нужны ясная погода и дождь');
+      const dry = repeat(clear.grip);
+      const wet = repeat(rain.grip);
+      expect(Math.abs(dry.seconds - targets[id])).toBeLessThan(0.15);
+      expect(wet.seconds).toBeGreaterThan(dry.seconds);
+      expect(dry.meters).toBeGreaterThan(0);
+      expect(wet.meters).toBeGreaterThan(dry.meters);
+    } finally {
+      drive.dispose();
+    }
+  });
+}
+
+async function turn(id: VehicleId) {
+  const drive = await setup(id);
+  try {
+    drive.restore({ ...drive.snapshot(), speed: 15, velocityZ: 15 });
+    const input = { ...idleDrivingInput, steering: 1, handbrake: true } as const;
+    for (let i = 0; i < tickRate / 2; i++) drive.step(input);
+    const { yaw, velocityX, velocityZ } = drive.snapshot();
+    const slip = yaw - Math.atan2(velocityX, velocityZ);
+    for (let i = 0; i < tickRate / 4; i++) drive.step(idleDrivingInput);
+    const end = drive.snapshot();
+    const residual = end.yaw - Math.atan2(end.velocityX, end.velocityZ);
+    expect(residual).toBeGreaterThan(0);
+    expect(residual).toBeLessThan(slip);
+    return { yaw, slip, residual };
+  } finally {
+    drive.dispose();
+  }
+}
+
+test('при 54 км/ч MX-5 быстрее поворачивает, 350Z удерживает занос, GT-R устойчивее', async () => {
+  const mx5 = await turn('mx5');
+  const m3 = await turn('m3');
+  const z = await turn('350z');
+  const supra = await turn('supra');
+  const gtr = await turn('gtr');
+  for (const other of [m3, z, supra, gtr])
+    expect(mx5.yaw).toBeGreaterThan(other.yaw);
+  for (const other of [mx5, m3, supra]) {
+    expect(z.slip).toBeGreaterThan(other.slip);
+    expect(z.residual).toBeGreaterThan(other.residual);
+    expect(gtr.slip).toBeLessThan(other.slip);
+    expect(gtr.residual).toBeLessThan(other.residual);
+  }
+});

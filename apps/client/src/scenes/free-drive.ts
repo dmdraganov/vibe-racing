@@ -1,4 +1,9 @@
-import { content, settings } from '@game/content';
+import {
+  content,
+  playableVehicles,
+  settings,
+  type VehicleId,
+} from '@game/content';
 import {
   buildRoadWorld,
   createCircuitRace,
@@ -24,6 +29,7 @@ import type {} from './drive-observer.ts';
 export async function showFreeDrive(
   screen: HTMLElement,
   mode: 'practice' | 'time-trial',
+  vehicleId: VehicleId,
   onExit: () => void,
   audio: AudioContext | undefined
 ) {
@@ -35,9 +41,8 @@ export async function showFreeDrive(
     settings.physics.tickRate
   );
   const { area } = circuit;
-  const vehicle = content.vehicles.mx5;
+  const vehicle = playableVehicles[vehicleId];
   const canvas = screen.querySelector<HTMLCanvasElement>('#drive-canvas')!;
-  const speed = screen.querySelector<HTMLElement>('#drive-speed')!;
   const nitro = screen.querySelector('meter')!;
   const pauseMenu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
   const results = screen.querySelector<HTMLDialogElement>('#race-results')!;
@@ -60,7 +65,7 @@ export async function showFreeDrive(
   );
   const render = (() => {
     try {
-      return createDrivingScene(canvas, circuit, vehicle.physics);
+      return createDrivingScene(canvas, circuit, vehicleId);
     } catch (error) {
       sim.dispose();
       throw error;
@@ -195,16 +200,13 @@ export async function showFreeDrive(
     map.draw(pose);
     snap = false;
 
-    const kmh = Math.round(current.speed * 3.6).toString();
-    if (speed.textContent !== kmh) speed.textContent = kmh;
-    nitro.value = current.nitro;
-    nitro.classList.toggle('active', current.nitroActive);
     const state = race.getState();
     hud.update(state, pose, race.canStart(current), environment.hour);
     const preview = import.meta.env.DEV ? window.previewLight : undefined;
     render.updateEnvironment(
-      preview?.hour ?? environment.hour,
-      preview?.wetness ?? environment.wetness,
+      preview
+        ? { clouds: 0, downpour: 0, storm: 0, lightning: 0, ...preview }
+        : environment,
       paused || state.phase === 'results' ? 0 : dt,
       preferences.quality,
       [pose],
@@ -214,7 +216,7 @@ export async function showFreeDrive(
       snapshot,
       keyboard.input.throttle,
       impact,
-      environment.wetness,
+      environment,
       state,
       state.phase === 'results' ? state.result.status : undefined,
       paused
@@ -224,6 +226,7 @@ export async function showFreeDrive(
       keyboard.setEnabled(false);
       hud.showResults(state.result);
     }
+    if (import.meta.env.DEV && window.skipReplayRender) return;
     scene.render();
   }
 

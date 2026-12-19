@@ -20,6 +20,7 @@ export const CarState = schema(
 export const RacePlayerState = schema(
   {
     name: t.string().default(''),
+    vehicleId: t.string().default(''),
     color: t.uint8().default(0),
     car: t.ref(CarState).default(() => new CarState()),
     revision: t.uint32().default(0),
@@ -40,6 +41,7 @@ export const RaceResultState = schema(
   {
     playerId: t.string(),
     name: t.string(),
+    vehicleId: t.string(),
     place: t.uint8(), // Zero denotes DNF.
     completedLaps: t.uint8(),
     elapsedSeconds: t.float64(),
@@ -53,7 +55,8 @@ const WeatherState = schema(
   {
     startTick: t.uint32().default(0),
     durationTicks: t.uint32().default(1),
-    toRain: t.boolean().default(true),
+    from: t.uint8().default(0),
+    to: t.uint8().default(1),
   },
   'WeatherState'
 );

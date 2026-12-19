@@ -30,6 +30,12 @@ export function createProjectedShadows(
   vertices.indices = indices;
   vertices.applyToMesh(mesh, true);
   let cursor = 0;
+  // The margin includes all posts that could enter range before the next scan.
+  const margin = 30;
+  let centerX = 0,
+    centerZ = 0,
+    cachedRange = 0;
+  let nearby: LampPost[] = [];
   function edge(x: number, y: number, z: number, dx: number, dz: number) {
     coords[cursor++] = x - dx;
     coords[cursor++] = y + 0.024;
@@ -53,7 +59,19 @@ export function createProjectedShadows(
       sz = direction.z * slope;
     const width = 0.105 / Math.hypot(sx, sz);
     cursor = 0;
-    for (const post of posts) {
+    if (
+      cachedRange !== range ||
+      (player.x - centerX) ** 2 + (player.z - centerZ) ** 2 >= margin ** 2
+    ) {
+      centerX = player.x;
+      centerZ = player.z;
+      cachedRange = range;
+      nearby = posts.filter(
+        ({ x, z }) =>
+          (x - centerX) ** 2 + (z - centerZ) ** 2 <= (range + margin) ** 2
+      );
+    }
+    for (const post of nearby) {
       const { x, y, z, height } = post;
       if ((x - player.x) ** 2 + (z - player.z) ** 2 > range ** 2) continue;
       edge(x, y, z, -sz * width, sx * width);

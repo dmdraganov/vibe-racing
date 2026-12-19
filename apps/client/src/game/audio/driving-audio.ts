@@ -1,4 +1,4 @@
-import type { DriveSnapshot, RaceState } from '@game/core';
+import type { DriveSnapshot, Environment, RaceState } from '@game/core';
 import { preferences } from '../../ui/preferences.ts';
 import { soundtrack } from './music.ts';
 
@@ -52,6 +52,7 @@ export function drivingAudio(
   const tires = band(1300, 9);
   const boost = band(2100, 0.7);
   const rain = band(3400, 0.6);
+  const thunder = band(95, 0.55);
   const impact = band(230, 0.65);
   const engine = audio.createGain();
   engine.gain.value = 0;
@@ -103,7 +104,7 @@ export function drivingAudio(
       car: DriveSnapshot,
       throttle: boolean,
       hit: number,
-      wetness: number,
+      weather: Pick<Environment, 'wetness' | 'downpour' | 'thunder'>,
       state: RaceState,
       outcome: 'finished' | 'dnf' | undefined,
       paused: boolean
@@ -148,7 +149,17 @@ export function drivingAudio(
         now,
         0.08
       );
-      rain.level.setTargetAtTime(wetness * 0.085, now, 0.1);
+      rain.level.setTargetAtTime(
+        weather.wetness * 0.085 + weather.downpour * 0.075,
+        now,
+        0.1
+      );
+      // Solo results freeze world time; let a rumble decay behind the finish cue.
+      thunder.level.setTargetAtTime(
+        state.phase === 'results' ? 0 : weather.thunder * 0.95,
+        now,
+        0.04
+      );
       if (hit > 1.3 && now - lastImpact > 0.22) {
         lastImpact = now;
         impact.level.setValueAtTime(Math.min(1.7, hit * 0.17), now);

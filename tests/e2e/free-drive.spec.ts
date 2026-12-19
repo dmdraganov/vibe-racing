@@ -1,7 +1,52 @@
 import { expect, test } from '@playwright/test';
+import { playableVehicles } from '@game/content';
+import { chooseCar } from './garage.ts';
 
 test.use({
   viewport: { width: 900, height: 560 },
+});
+
+test('выбор машины, отмена и повторный вход без сервера', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route(
+    (url) => url.pathname.startsWith('/game/'),
+    (route) => route.abort()
+  );
+  await page.goto('/');
+  await expect(page.locator('#selected-car')).toHaveText(
+    playableVehicles.mx5.name
+  );
+  await chooseCar(page, '350z');
+  await page.locator('#choose-car').click();
+  const options = page.locator('#garage-options button');
+  await expect(options).toHaveCount(5);
+  for (const { name } of Object.values(playableVehicles)) {
+    const option = options.filter({ hasText: name });
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#preview-message')).toBeEmpty();
+    await expect(page.locator('#garage canvas')).toHaveAttribute(
+      'aria-busy',
+      'false'
+    );
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#play').click();
+  await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 20_000 });
+  await expect(page.locator('#drive-car')).toHaveText(
+    playableVehicles['350z'].name
+  );
+  await page.keyboard.press('Escape');
+  await page.locator('#exit-drive').click();
+  await expect(page.locator('#selected-car')).toHaveText(
+    playableVehicles['350z'].name
+  );
+  await chooseCar(page, 'supra');
+  await page.locator('#time-trial').click();
+  await expect(page.locator('#drive-car')).toHaveText(
+    playableVehicles.supra.name
+  );
+  await expect(page.locator('#race-hud')).toBeVisible();
 });
 
 test('настройки сохраняются, каналы звука и масштаб меняются в игре', async ({
@@ -79,65 +124,83 @@ declare global {
   }
 }
 
-test('свободная езда запускается без лобби и принимает управление', async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
-  await page.goto('/');
-  await expect(page.getByRole('status')).toContainText('Лобби недоступно');
-  await page.getByRole('button', { name: 'Свободная езда' }).click();
-  const canvas = page.locator('#drive-canvas');
-  await expect(canvas).toBeFocused();
-  await expect(
-    page.getByRole('heading', { name: 'Afterlight Bay' })
-  ).toBeVisible();
-  const map = page.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
-  await expect(map).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Начать заезд' })
-  ).toBeVisible();
-  const speed = page.locator('#drive-speed');
-  const nitro = page.locator('meter');
-  const getSpeed = async () => Number(await speed.textContent());
+test(
+  'свободная езда запускается без лобби и принимает управление',
+  { tag: '@smoke' },
+  async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.route(
+      (url) => url.pathname.startsWith('/game/'),
+      (route) => route.abort()
+    );
+    await page.goto('/');
+    await expect(page.getByRole('status')).toContainText('Лобби недоступно');
+    await page.getByRole('button', { name: 'Свободная езда' }).click();
+    const canvas = page.locator('#drive-canvas');
+    await expect(canvas).toBeFocused();
+    await expect(
+      page.getByRole('heading', { name: 'Afterlight Bay' })
+    ).toBeVisible();
+    const map = page.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
+    await expect(map).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Начать заезд' })
+    ).toBeVisible();
+    const speed = page.locator('#drive-speed');
+    const nitro = page.locator('meter');
+    const controls = page.locator('#drive-controls');
+    const dial = page.locator('#speed-arc');
+    const boost = page.locator('#boost-arc');
+    await expect(controls).toBeVisible();
+    await expect(dial).toHaveAttribute('stroke-dashoffset', '100');
+    await expect(boost).toHaveAttribute('stroke-dashoffset', '0');
+    await expect(page.locator('#nitro-percent')).toHaveText('100%');
+    const getSpeed = async () => Number(await speed.textContent());
 
-  await page.keyboard.down('ArrowUp');
-  await expect.poll(getSpeed, { timeout: 15_000 }).toBeGreaterThan(32);
-  await page.keyboard.down('Shift');
-  await expect
-    .poll(() => nitro.evaluate((element: HTMLMeterElement) => element.value))
-    .toBeLessThan(97);
-  await page.keyboard.up('Shift');
-  await page.keyboard.press('Escape');
-  const pause = page.getByRole('dialog', { name: 'Пауза' });
-  await expect(pause).toBeVisible();
-  const pausedSpeed = await getSpeed();
-  await page.keyboard.press('r');
-  await expect(speed).toHaveText(String(pausedSpeed));
-  await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.keyboard.up('ArrowUp');
-  await page.keyboard.press('r');
-  await expect(speed).toHaveText('0');
-  await expect(canvas).toBeFocused();
-  await page.setViewportSize({ width: 650, height: 480 });
-  const [mapBounds, speedBounds] = await Promise.all([
-    map.boundingBox(),
-    speed.boundingBox(),
-  ]);
-  expect(mapBounds!.x + mapBounds!.width).toBeLessThan(speedBounds!.x);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Главное меню' }).click();
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(getSpeed, { timeout: 15_000 }).toBeGreaterThan(32);
+    await expect(controls).toBeHidden();
+    await expect(dial).not.toHaveAttribute('stroke-dashoffset', '100');
+    await page.keyboard.down('Shift');
+    await expect
+      .poll(() => nitro.evaluate((element: HTMLMeterElement) => element.value))
+      .toBeLessThan(97);
+    await page.keyboard.up('Shift');
+    await expect(boost).not.toHaveAttribute('stroke-dashoffset', '0');
+    await expect(page.locator('#nitro-percent')).toHaveText(/^\d{1,2}%$/);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    const pause = page.getByRole('dialog', { name: 'Пауза' });
+    await expect(pause).toBeVisible();
+    const pausedSpeed = await getSpeed();
+    await page.keyboard.press('r');
+    await expect(speed).toHaveText(String(pausedSpeed));
+    await page.getByRole('button', { name: 'Продолжить' }).click();
+    // The physical key is still held; resuming must not reapply the throttle.
+    await expect.poll(getSpeed).toBeLessThan(Number(pausedSpeed));
+    await page.keyboard.up('ArrowUp');
+    await page.keyboard.press('r');
+    await expect(speed).toHaveText('0');
+    await expect(controls).toBeVisible();
+    await expect(dial).toHaveAttribute('stroke-dashoffset', '100');
+    await expect(canvas).toBeFocused();
+    await page.setViewportSize({ width: 650, height: 480 });
+    const [mapBounds, speedBounds] = await Promise.all([
+      map.boundingBox(),
+      speed.boundingBox(),
+    ]);
+    expect(mapBounds!.x + mapBounds!.width).toBeLessThan(speedBounds!.x);
+    expect(speedBounds!.x).toBeGreaterThan(650 * 0.75);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Главное меню' }).click();
 
-  await expect(
-    page.getByRole('button', { name: 'Свободная езда' })
-  ).toBeFocused();
-  await expect(canvas).toBeHidden();
-  await expect(map).toBeHidden();
-  await page.getByRole('button', { name: 'Свободная езда' }).click();
-  await expect(map).toBeVisible();
-  await page.keyboard.press('e');
-  await expect(page.locator('#race-message')).toHaveText('3');
-});
+    await expect(
+      page.getByRole('button', { name: 'Свободная езда' })
+    ).toBeFocused();
+    await expect(canvas).toBeHidden();
+    await expect(map).toBeHidden();
+    await page.getByRole('button', { name: 'Свободная езда' }).click();
+    await expect(map).toBeVisible();
+    await page.keyboard.press('e');
+    await expect(page.locator('#race-message')).toHaveText('3');
+  }
+);

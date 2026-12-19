@@ -1,0 +1,73 @@
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js';
+import { Engine } from '@babylonjs/core/Engines/engine.js';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { Scene } from '@babylonjs/core/scene.js';
+import type { VehicleId } from '@game/content';
+import { createCarFactory } from './roadster.ts';
+
+export function createPreview(canvas: HTMLCanvasElement) {
+  const engine = new Engine(canvas, true, { alpha: true });
+  const scene = new Scene(engine);
+  scene.clearColor.set(0, 0, 0, 0);
+  const camera = new FreeCamera('showroom', new Vector3(0, 2.1, -6), scene);
+  camera.setTarget(new Vector3(0, 0.52, 0));
+  const sky = new HemisphericLight('sky', new Vector3(0, 1, -0.5), scene);
+  sky.intensity = 0.88;
+  sky.groundColor.set(0.35, 0.3, 0.48);
+  const sun = new DirectionalLight('sun', new Vector3(1, -1, 0.3), scene);
+  sun.diffuse.set(1, 0.8, 0.62);
+  const build = createCarFactory(scene);
+  let car: ReturnType<typeof build> | undefined;
+  let yaw = -0.98;
+  let previous = 0;
+  let dirty = true;
+  const events = new AbortController();
+  const { signal } = events;
+  canvas.addEventListener(
+    'pointerdown',
+    (event) => {
+      canvas.setPointerCapture(event.pointerId);
+      previous = event.clientX;
+    },
+    { signal }
+  );
+  canvas.addEventListener(
+    'pointermove',
+    (event) => {
+      if (!canvas.hasPointerCapture(event.pointerId)) return;
+      yaw -= (event.clientX - previous) * 0.015;
+      previous = event.clientX;
+      dirty = true;
+    },
+    { signal }
+  );
+  const resize = new ResizeObserver(() => {
+    engine.resize();
+    camera.fov =
+      2 * Math.atan(Math.max(0.26, (0.51 * canvas.height) / canvas.width));
+    dirty = true;
+  });
+  resize.observe(canvas);
+  engine.runRenderLoop(() => {
+    if (!car || !dirty || !scene.isReady()) return;
+    car.rotation.y = yaw;
+    scene.render();
+    dirty = false;
+    canvas.setAttribute('aria-busy', 'false');
+  });
+  return {
+    show(id: VehicleId) {
+      canvas.setAttribute('aria-busy', 'true');
+      car?.dispose();
+      car = build('preview', 0, id);
+      dirty = true;
+    },
+    dispose() {
+      events.abort();
+      resize.disconnect();
+      engine.dispose();
+    },
+  };
+}

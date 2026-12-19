@@ -1,7 +1,11 @@
 import { statSync } from 'node:fs';
 import {
   content,
+  defaultVehicleId,
+  isVehicleId,
+  playableVehicles,
   settings,
+  type TestVehicleConfig,
   type TrackConfig,
   type VehicleConfig,
 } from '@game/content';
@@ -14,6 +18,24 @@ test('ID уникальны внутри раздела и совпадают с
       expect(key).toMatch(/^[a-z0-9][a-z0-9-]*$/);
     }
   }
+});
+
+test('выбор ограничен пятью игровыми машинами, стартовая MX-5 бесплатна', () => {
+  expect(content.vehicles).toBe(playableVehicles);
+  expect(defaultVehicleId).toBe('mx5');
+  expect(playableVehicles[defaultVehicleId].price).toBe(0);
+  const classes = { mx5: 'C', m3: 'B', '350z': 'B', supra: 'A', gtr: 'S' };
+  expect(Object.keys(playableVehicles).sort()).toEqual(
+    Object.keys(classes).sort()
+  );
+  for (const vehicle of Object.values(playableVehicles)) {
+    expect(isVehicleId(vehicle.id)).toBe(true);
+    expect(vehicle.class).toBe(classes[vehicle.id]);
+    expect(vehicle.physics.handbrakeGrip).toBeLessThan(1);
+  }
+  const invalid = ['sport', 'muscle', 'constructor', '__proto__', 'MX5', null, 350, ['mx5']];
+  for (const id of invalid)
+    expect(isVehicleId(id)).toBe(false);
 });
 
 test('трассы ссылаются на покрытия и вмещают всех игроков', () => {
@@ -36,12 +58,30 @@ test('длительности погоды и времени суток пол�
   expect(config.minHoldSeconds).toBeGreaterThan(0);
   expect(config.maxHoldSeconds).toBeGreaterThanOrEqual(config.minHoldSeconds);
   expect(config.transitionSeconds).toBeGreaterThan(0);
-  expect(config.rainGrip).toBeGreaterThan(0);
-  expect(config.rainGrip).toBeLessThan(1);
+  expect(config.weather[0]?.id).toBe('clear');
+  expect(config.weather.length).toBeGreaterThan(1);
+  expect(config.weather.length).toBeLessThanOrEqual(256);
+  expect(new Set(config.weather.map(({ id }) => id)).size).toBe(
+    config.weather.length
+  );
+  for (const profile of config.weather) {
+    expect(profile.grip).toBeGreaterThan(0);
+    expect(profile.grip).toBeLessThanOrEqual(1);
+    for (const value of [
+      profile.wetness,
+      profile.clouds,
+      profile.downpour,
+      profile.storm,
+    ]) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  }
 });
 
 test('физические параметры машин и покрытий положительны', () => {
-  for (const vehicle of Object.values(content.vehicles)) {
+  const vehicles = { ...playableVehicles, ...content.testVehicles };
+  for (const vehicle of Object.values(vehicles)) {
     for (const value of Object.values(vehicle.physics)) {
       expect(Number.isFinite(value) && value > 0).toBe(true);
     }
@@ -65,8 +105,9 @@ test('полигоны имеют замкнутую ось дороги, пок
 });
 
 test('указанные модели существуют в public/assets', () => {
-  const entries: (VehicleConfig | TrackConfig)[] = [
+  const entries: (VehicleConfig | TestVehicleConfig | TrackConfig)[] = [
     ...Object.values(content.vehicles),
+    ...Object.values(content.testVehicles),
     ...Object.values(content.tracks),
   ];
   for (const { model } of entries) {

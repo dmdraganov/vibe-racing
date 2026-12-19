@@ -1,127 +1,120 @@
-/// <reference lib="dom" />
 import { expect, test } from '@playwright/test';
-import type {} from '../../apps/client/src/scenes/drive-observer.ts';
+import {
+  attachPair,
+  measureStraight,
+  prepareDrive,
+  qualities,
+  readDisplay,
+  visualOnly,
+} from './visual-run.ts';
+import { saveMetrics } from './report.ts';
+import { chooseCar } from './garage.ts';
 
+const hardware = !visualOnly || process.env.E2E_BAY_GPU === '1';
+const storm = process.env.E2E_NIGHT_STORM === '1';
 test.use({
-  viewport: { width: 1920, height: 1080 },
-  launchOptions: { args: ['--enable-gpu', '--use-angle=gl'] },
+  viewport: hardware
+    ? { width: 1920, height: 1080 }
+    : { width: 960, height: 540 },
+  launchOptions: {
+    args: hardware
+      ? [
+          '--enable-gpu',
+          ...(process.platform === 'linux' ? ['--use-angle=gl'] : []),
+        ]
+      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  },
 });
 
-test('Bay Circuit · четыре машины в солнечный дождь', async ({
-  context,
-  page,
-  request,
-}, info) => {
-  test.setTimeout(120_000);
-  // Keep the rear grid car at 1080p. Use small windows for the other three
-  // clients sharing the same GPU. Every player drives through keyboard input.
-  const players = [
+for (const quality of qualities) {
+  test(`Bay Circuit · четыре машины · ${storm ? 'ночная гроза' : 'солнечный дождь'} · ${quality}`, async ({
+    context,
     page,
-    await context.newPage(),
-    await context.newPage(),
-    await context.newPage(),
-  ];
-  const view = players[3]!;
-  let code = '';
-  for (const [index, player] of players.entries()) {
-    if (player !== view)
-      await player.setViewportSize({ width: 480, height: 270 });
-    const cdp = await context.newCDPSession(player);
-    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await player.addInitScript(() => {
-      window.observeRaceRoom = (read) => {
-        window.readRoom = read;
-      };
+    request,
+  }, info) => {
+    test.setTimeout(180_000);
+    const second = await context.newPage();
+    const third = await context.newPage();
+    const view = await context.newPage();
+    const players = [page, second, third, view];
+    const names = ['Ира', 'Марк', 'Лев', 'Яна'];
+    const clientViewport = { width: 480, height: 270 };
+    let code = '';
+    for (const [index, player] of players.entries()) {
+      if (player !== view) await player.setViewportSize(clientViewport);
+      const cdp = await context.newCDPSession(player);
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await prepareDrive(player, quality);
+      if (storm) {
+        const vehicles = ['gtr', 'supra', 'm3', '350z'] as const;
+        await chooseCar(player, vehicles[index]!);
+      }
+      await player.locator('#online-name').fill(names[index]!);
+      if (code) await player.locator('#join-code').fill(code);
+      await player.locator(code ? '#join-room' : '#create-room').click();
+      await expect(player.locator('#online-room')).toBeVisible({
+        timeout: 20_000,
+      });
+      code = await player.locator('#room-code').innerText();
+    }
+    await expect(view.locator('#room-players li')).toHaveCount(4);
+    await view.bringToFront();
+    const display = await readDisplay(view, hardware);
+    const operation = storm ? 'night-storm' : 'rain';
+    expect((await request.post(`/game/__e2e/${code}/${operation}`)).ok()).toBe(
+      true
+    );
+    await view.waitForFunction(
+      () => window.readRoom().environment.wetness === 1
+    );
+    await page.keyboard.press('e');
+    await view.waitForFunction(() => window.readRoom().status === 'racing');
+    await expect(view.locator('#online-position b')).toHaveText(/^[1-4]\/4$/);
+    const penalty = view.locator('#race-penalty');
+    await expect(penalty).toHaveText('+0.000 с');
+    await view.keyboard.press('r');
+    await expect(penalty).toHaveText('+3.000 с');
+
+    // Let the rear camera see all three rivals through the spray.
+    await Promise.all(
+      players.slice(0, 2).map((player) => player.keyboard.down('ArrowUp'))
+    );
+    await page.waitForFunction(() => window.readRoom().pose.speed > 2.5);
+    await third.keyboard.down('ArrowUp');
+    await third.waitForFunction(() => window.readRoom().pose.speed > 1.5);
+    await view.keyboard.down('ArrowUp');
+    const metrics = await measureStraight(view, 'room');
+    const states = await Promise.all(
+      players.map((player) => player.evaluate(() => window.readRoom()))
+    );
+    for (const state of states) {
+      expect(state.status).toBe('racing');
+      expect(state.pose.speed).toBeGreaterThan(20);
+      expect(state.pose.z).toBeGreaterThan(0);
+      expect(state.environment.wetness).toBe(1);
+      if (storm) {
+        expect(state.environment.hour).toBeGreaterThanOrEqual(22);
+        expect(state.environment.storm).toBe(1);
+        expect(state.environment.grip).toBeCloseTo(0.65);
+      }
+    }
+    await Promise.all([
+      expect(view.locator('#course-arrow')).toBeVisible(),
+      expect(view.locator('#course-distance')).toHaveText(/^\d+ м$/),
+      expect(penalty).toBeVisible(),
+      expect(penalty).toHaveText('+3.000 с'),
+      expect(view.locator('#minimap')).toBeVisible(),
+      expect(view.locator('#online-nametags span:visible')).toHaveCount(3),
+    ]);
+    const rain = await view.screenshot();
+    await Promise.all(players.map((player) => player.keyboard.up('ArrowUp')));
+    await saveMetrics(info, 'four-cars', {
+      operation,
+      quality,
+      clientViewport,
+      ...display,
+      ...metrics,
     });
-    await player.goto('/');
-    await player
-      .locator('#online-name')
-      .fill(['Ира', 'Марк', 'Лев', 'Яна'][index]!);
-    if (code) await player.locator('#join-code').fill(code);
-    await player.locator(code ? '#join-room' : '#create-room').click();
-    await expect(player.locator('#online-room')).toBeVisible({
-      timeout: 20000,
-    });
-    code = (await player.locator('#room-code').textContent())!;
-  }
-  await expect(view.locator('#room-players li')).toHaveCount(4);
-  await view.bringToFront();
-  const display = await view
-    .locator('#drive-canvas')
-    .evaluate((canvas: HTMLCanvasElement) => {
-      const gl = canvas.getContext('webgl2')!;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      return {
-        renderer: String(
-          gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
-        ),
-        width: canvas.width,
-        height: canvas.height,
-      };
-    });
-  expect(display.renderer).not.toMatch(/swiftshader|llvmpipe/i);
-  expect((await request.post(`/game/__e2e/${code}/rain`)).ok()).toBe(true);
-  await view.waitForFunction(() => window.readRoom().environment.wetness === 1);
-  await page.keyboard.press('e');
-  await view.waitForFunction(() => window.readRoom().status === 'racing');
-  // Stagger the launches so the back row can see both cars in front.
-  await Promise.all(
-    players.slice(0, 2).map((player) => player.keyboard.down('ArrowUp'))
-  );
-  await page.waitForFunction(() => window.readRoom().pose.speed > 2.5);
-  await players[2]!.keyboard.down('ArrowUp');
-  await players[2]!.waitForFunction(() => window.readRoom().pose.speed > 1.5);
-  await view.keyboard.down('ArrowUp');
-  await view.waitForFunction(() => window.readRoom().pose.speed > 3);
-  const metrics = await view.evaluate(
-    () =>
-      new Promise<{
-        frames: number;
-        ms: number;
-        fps: number;
-        p95: number;
-        kmh: number;
-        wetness: number;
-      }>((resolve) => {
-        requestAnimationFrame((start) => {
-          let prev = start;
-          const intervals: number[] = [];
-          function sample(now: number) {
-            intervals.push(now - prev);
-            prev = now;
-            const { pose, environment } = window.readRoom();
-            if (pose.z < 80) {
-              requestAnimationFrame(sample);
-              return;
-            }
-            const ms = now - start;
-            const frames = intervals.length;
-            intervals.sort((a, b) => a - b);
-            resolve({
-              frames,
-              ms,
-              fps: (frames * 1000) / ms,
-              p95: intervals[Math.ceil(0.95 * frames) - 1]!,
-              kmh: pose.speed * 3.6,
-              wetness: environment.wetness,
-            });
-          }
-          requestAnimationFrame(sample);
-        });
-      })
-  );
-  const result = JSON.stringify({ ...display, ...metrics });
-  await info.attach('four-cars', {
-    body: result,
-    contentType: 'application/json',
+    await attachPair(view, info, `${operation}-${quality}`, rain);
   });
-  const path = info.outputPath('four-cars.jpg');
-  await view.screenshot({ path, quality: 94 });
-  await info.attach('rain', { path });
-  for (const player of players) {
-    const state = await player.evaluate(() => window.readRoom());
-    expect(state.pose.speed).toBeGreaterThan(20);
-    expect(state.environment.wetness).toBe(1);
-    await player.keyboard.up('ArrowUp');
-  }
-});
+}

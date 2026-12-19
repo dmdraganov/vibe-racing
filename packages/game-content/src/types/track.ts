@@ -57,9 +57,13 @@ export interface RoadWorldConfig {
   name: string;
   halfSize: number;
   circuit: { id: string; distance: number; district: DistrictId }[];
-  link: {
+  // Links join straight sections of the circuit or earlier links at right angles.
+  links: {
+    id: string;
     from: string;
     to: string;
+    district: DistrictId;
+    crestHeight?: number;
     points: {
       x: number;
       z: number;
@@ -67,7 +71,7 @@ export interface RoadWorldConfig {
       height?: number;
       node?: { id: string; district: DistrictId };
     }[];
-  };
+  }[];
 }
 
 export interface CircuitConfig {

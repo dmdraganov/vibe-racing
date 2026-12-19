@@ -11,12 +11,14 @@ interface Point {
 interface Entrant {
   id: string;
   name: string;
+  vehicleId: string;
   position: Point;
 }
 
 export interface OnlineResult extends RaceResult {
   id: string;
   name: string;
+  vehicleId: string;
   place: number | null;
 }
 
@@ -31,6 +33,7 @@ export function createOnlineCircuit(
     string,
     {
       name: string;
+      vehicleId: string;
       grid: number;
       race: ReturnType<typeof createCircuitRace>;
       position: Point;
@@ -56,10 +59,11 @@ export function createOnlineCircuit(
     if ([...racers.values()].some(({ race }) => race.phase !== 'results'))
       return;
     results = [...racers]
-      .map(([id, { name, grid, race }]) => ({
+      .map(([id, { name, vehicleId, grid, race }]) => ({
         ...getResult(race)!,
         id,
         name,
+        vehicleId,
         grid,
       }))
       .sort(
@@ -73,6 +77,7 @@ export function createOnlineCircuit(
           {
             id,
             name,
+            vehicleId,
             status,
             completedLaps,
             elapsedSeconds,
@@ -83,6 +88,7 @@ export function createOnlineCircuit(
         ) => ({
           id,
           name,
+          vehicleId,
           status,
           completedLaps,
           elapsedSeconds,
@@ -134,10 +140,10 @@ export function createOnlineCircuit(
       )
         return;
       const poses = new Map<string, RoadPose>();
-      entrants.forEach(({ id, name, position }, grid) => {
+      entrants.forEach(({ id, name, vehicleId, position }, grid) => {
         const race = createCircuitRace(circuit, rules, tickRate);
         poses.set(id, race.start(position, grid)!);
-        racers.set(id, { name, grid, race, position });
+        racers.set(id, { name, vehicleId, grid, race, position });
       });
       phase = 'countdown';
       ticks = 0;

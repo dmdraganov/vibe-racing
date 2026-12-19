@@ -9,6 +9,9 @@
     <main>
       <section id="main-menu" class="main-menu">
         <h1>AFTERLIGHT <span>STREET RACING</span></h1>
+        <button id="choose-car" type="button" aria-haspopup="dialog">
+          <strong id="selected-car"></strong> Сменить машину
+        </button>
         <div class="game-modes">
           <button id="time-trial" class="primary" type="button">
             Заезд на время
@@ -43,6 +46,26 @@
           снова.
         </p>
       </section>
+      <dialog id="garage" aria-labelledby="garage-title">
+        <form method="dialog">
+          <h2 id="garage-title">Выбор машины</h2>
+          <div class="garage-showroom">
+            <div id="garage-options" role="group" aria-label="Автопарк"></div>
+            <div class="garage-stage">
+              <canvas aria-label="Предпросмотр автомобиля"></canvas>
+              <span id="preview-message"></span>
+            </div>
+          </div>
+          <div aria-live="polite">
+            <p id="garage-description"></p>
+            <dl id="garage-specs"></dl>
+          </div>
+          <footer>
+            <button value="cancel">Отмена</button>
+            <button value="select" class="primary">Выбрать</button>
+          </footer>
+        </form>
+      </dialog>
       <section
         id="free-drive"
         class="free-drive"
@@ -57,8 +80,7 @@
         ></canvas>
         <header class="drive-header">
           <div class="location">
-            <h2 id="drive-location">Afterlight Bay</h2>
-            <p>Mazda MX-5 NA · <time id="world-clock"></time></p>
+            <span id="drive-car"></span> · <time id="world-clock"></time>
           </div>
           <section
             class="race-hud"
@@ -66,12 +88,14 @@
             aria-label="Прогресс гонки"
             hidden
           >
-            <time id="race-time">00:00.000</time>
             <div class="race-progress">
-              <span>Круг <b id="race-lap"></b></span>
-              <span>Ворота <b id="race-gates"></b></span>
-              <span>Штраф <b id="race-penalty"></b></span>
               <span id="online-position" hidden>Место <b></b></span>
+              <span>Круг <b id="race-lap"></b></span>
+            </div>
+            <div class="timing">
+              <time id="race-time">00:00.000</time>
+              <span>Ворота <b id="race-gates"></b></span>
+              <span class="penalty" hidden>Штраф <b id="race-penalty"></b></span>
             </div>
           </section>
           <button type="button" id="pause-drive">Пауза <kbd>Esc</kbd></button>
@@ -90,31 +114,64 @@
         </aside>
         <div id="online-nametags" class="online-nametags" hidden></div>
         <div id="course-guide" class="course-guide" hidden>
-          <span id="course-arrow" aria-hidden="true">↑</span>
-          <span>До ворот <b id="course-distance"></b></span>
+          <span id="course-arrow" aria-hidden="true"></span>
+          <span><b id="course-distance"></b> до ворот</span>
         </div>
         <div id="race-message" class="race-message" role="status" hidden></div>
         <button class="start-race" id="start-race" type="button" hidden>
           Начать заезд <kbd>E</kbd>
         </button>
         <div class="drive-footer">
-          <canvas
-            id="minimap"
-            role="img"
-            aria-label="Мини-карта Afterlight Bay"
-            hidden
-          ></canvas>
+          <div class="radar">
+            <canvas
+              id="minimap"
+              role="img"
+              aria-label="Мини-карта Afterlight Bay"
+              hidden
+            ></canvas>
+            <h2 id="drive-location">Afterlight Bay</h2>
+          </div>
           <div class="telemetry">
+            <svg viewBox="0 0 240 240" aria-hidden="true" class="dial">
+              <defs>
+                <linearGradient id="sunset">
+                  <stop stop-color="#ffc778"/>
+                  <stop offset=".55" stop-color="#ff866c"/>
+                  <stop offset="1" stop-color="#ed518a"/>
+                </linearGradient>
+              </defs>
+              <g fill="none" stroke-width="5">
+                <path d="M47.88 192.12 A102 102 0 1 1 192.12 192.12" stroke="#fff3e65c"/>
+                <path id="speed-arc" d="M47.88 192.12 A102 102 0 1 1 192.12 192.12" stroke="url(#sunset)" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+                <path d="M35.94 190.71 A110 110 0 1 1 204.06 190.71" stroke="#ffffff42" stroke-width="2"/>
+                <path id="boost-arc" d="M35.94 190.71 A110 110 0 1 1 204.06 190.71" pathLength="100" stroke-dasharray="100" stroke="currentColor"/>
+              </g>
+              <g id="dial-ticks"></g>
+              <path id="speed-needle" d="M115 20 L120 4 L125 20 L120 35 Z" fill="#ff866c"/>
+              <path d="M106 204h28" stroke="#ffc778" stroke-width="3"/>
+              <path d="M109 209h22" stroke="#ff866c" stroke-width="3"/>
+              <path d="M112 214h16" stroke="#ed518a" stroke-width="3"/>
+            </svg>
             <div class="speed">
               <span id="drive-speed">0</span> <span>км/ч</span>
             </div>
-            <label for="nitro">Нитро</label>
+            <label for="nitro"
+              >Нитро <b id="nitro-percent">100%</b></label
+            >
             <meter id="nitro" min="0" max="100" value="100"></meter>
           </div>
           <dl id="drive-controls" class="controls">
             <div>
-              <dt><kbd>WASD</kbd> / <kbd>↑↓←→</kbd></dt>
-              <dd>Управление</dd>
+              <dt><kbd>W</kbd> / <kbd>↑</kbd></dt>
+              <dd>Газ</dd>
+            </div>
+            <div>
+              <dt><kbd>S</kbd> / <kbd>↓</kbd></dt>
+              <dd>Тормоз</dd>
+            </div>
+            <div>
+              <dt><kbd>A D</kbd> / <kbd>← →</kbd></dt>
+              <dd>Руль</dd>
             </div>
             <div>
               <dt><kbd>Space</kbd></dt>

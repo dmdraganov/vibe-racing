@@ -2,14 +2,13 @@ import { Engine } from '@babylonjs/core/Engines/engine.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
-import { createRoadsterFactory } from './roadster.ts';
+import { createCarFactory } from './roadster.ts';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Scene } from '@babylonjs/core/scene.js';
-import type { Position, VehicleHandling } from '@game/content';
+import type { Position, VehicleId } from '@game/content';
 import {
-  createRoadRoute,
   offsetRoad,
   type RaceGate,
   type RoadWorld,
@@ -22,7 +21,7 @@ import type { LampPost } from './projected-shadows.ts';
 export function createDrivingScene(
   canvas: HTMLCanvasElement,
   world: RoadWorld,
-  vehicle: VehicleHandling,
+  vehicleId: VehicleId,
   playerColor = 0
 ) {
   const { area } = world;
@@ -122,14 +121,16 @@ export function createDrivingScene(
   }
 
   const halfWidth = area.roadWidth / 2;
-  const { route, junctionStations, linkRoad } = world;
-  function edgeLine(road: Position[], side: number, closed: boolean) {
+  for (const { road, side, closed } of world.edges) {
     const edge = side * (halfWidth - 0.85);
     strip('edge line', road, edge - 0.06, edge + 0.06, 0.01, stripe, closed);
   }
-  function laneDashes(axis: typeof route, openings: number[] = []) {
+  for (const { road, route: axis, closed, openings } of world.roads) {
+    strip('asphalt ribbon', road, -halfWidth, halfWidth, 0, asphalt, closed);
     for (let distance = 6; distance < axis.length - 4; distance += 10) {
-      if (openings.some((at) => Math.abs(distance - at) < halfWidth + 2))
+      if (
+        openings.some(({ station }) => Math.abs(distance - station) < halfWidth + 2)
+      )
         continue;
       const {
         position: [x, y, z],
@@ -151,19 +152,6 @@ export function createDrivingScene(
       );
     }
   }
-  strip('asphalt ribbon', area.road, -halfWidth, halfWidth, 0, asphalt);
-  edgeLine(area.road, 1, true);
-  let start = 0;
-  for (const station of junctionStations) {
-    edgeLine(route.slice(start, station - halfWidth), -1, false);
-    start = station + halfWidth;
-  }
-  edgeLine(route.slice(start, route.length), -1, false);
-  laneDashes(route, junctionStations);
-  strip('outer road', linkRoad, -halfWidth, halfWidth, 0, asphalt, false);
-  edgeLine(linkRoad, 1, false);
-  edgeLine(linkRoad, -1, false);
-  laneDashes(createRoadRoute(linkRoad, false));
 
   for (const {
     position: [x, y, z],
@@ -235,7 +223,7 @@ export function createDrivingScene(
     mesh.freezeWorldMatrix();
   }
 
-  const createCar = createRoadsterFactory(scene, vehicle);
+  const createCar = createCarFactory(scene);
   const updateEnvironment = createEnvironment(
     scene,
     asphalt,
@@ -247,7 +235,7 @@ export function createDrivingScene(
   return {
     engine,
     scene,
-    car: createCar('mx5', playerColor),
+    car: createCar(vehicleId, playerColor, vehicleId),
     createCar,
     updateEnvironment,
     showGate(gate?: RaceGate) {

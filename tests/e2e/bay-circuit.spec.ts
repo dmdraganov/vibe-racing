@@ -1,15 +1,17 @@
 /// <reference lib="dom" />
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { settings } from '@game/content';
 import type { DrivingInput } from '@game/core';
 import { makeCircuitReplay, replayTicksPerFrame } from './circuit-replay.ts';
+import { prepareDrive, qualities, visualOnly } from './visual-run.ts';
 import type {} from '../../apps/client/src/scenes/drive-observer.ts';
 
 const lighting = process.env.E2E_LIGHTING === '1';
+type Quality = (typeof qualities)[number];
 
 declare global {
   interface Window {
-    advanceGameFrame(redraw?: boolean): void;
+    advanceGameFrame(mode?: 'intermediate' | 'redraw'): void;
   }
 }
 
@@ -19,10 +21,22 @@ test.use({
     : { width: 800, height: 500 },
 });
 
-test('MX-5 проходит два круга без лобби и возвращается к старту', async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(240_000);
+const title = 'MX-5 проходит два круга без лобби и возвращается к старту';
+if (lighting) {
+  for (const quality of qualities) {
+    test(`${title} · ${quality}`, ({ page }, testInfo) =>
+      runCircuit(page, testInfo, quality));
+  }
+} else {
+  test(title, ({ page }, testInfo) => runCircuit(page, testInfo));
+}
+
+async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
+  // The standalone lighting reference still renders every frame. For the
+  // screenshot suite render consecutive frames around each capture instead.
+  const continuous = lighting && !visualOnly;
+  test.setTimeout(continuous ? 1_800_000 : 240_000);
+  const suffix = quality ? `-${quality}` : '';
   const renderingErrors: string[] = [];
   page.on('console', (message) => {
     if (
@@ -50,20 +64,32 @@ test('MX-5 проходит два круга без лобби и возвра�
       return id;
     };
     window.cancelAnimationFrame = (handle) => void callbacks.delete(handle);
-    window.advanceGameFrame = (redraw = false) => {
-      if (!redraw) ms += delta;
+    window.advanceGameFrame = (mode) => {
+      if (mode !== 'redraw') ms += delta;
       const current = [...callbacks];
       callbacks.clear();
-      for (const [, callback] of current) callback(ms);
+      window.skipReplayRender = mode === 'intermediate';
+      try {
+        for (const [, callback] of current) callback(ms);
+      } finally {
+        delete window.skipReplayRender;
+      }
     };
   }, frameMs);
 
   const advance = (frames: number) =>
-    page.evaluate((count) => {
-      for (let frame = 0; frame < count; frame++) window.advanceGameFrame();
-    }, frames);
-  const runReplay = (frames: DrivingInput[]) =>
-    page.evaluate((inputs) => {
+    page.evaluate(
+      ({ frames, continuous }) => {
+        for (let frame = 0; frame < frames; frame++)
+          window.advanceGameFrame(
+            !continuous && frame < frames - 1 ? 'intermediate' : undefined
+          );
+      },
+      { frames, continuous }
+    );
+  const runReplay = (inputs: DrivingInput[]) => {
+    const batch = { inputs, continuous, draws: lighting ? 3 : 1 };
+    return page.evaluate(({ inputs, continuous, draws }) => {
       const changeKey = (code: string, down: boolean) => {
         window.dispatchEvent(
           new KeyboardEvent(down ? 'keydown' : 'keyup', { code })
@@ -72,7 +98,7 @@ test('MX-5 проходит два круга без лобби и возвра�
       let throttle = false;
       let brake = false;
       let steering = 0;
-      for (const input of inputs) {
+      for (const [index, input] of inputs.entries()) {
         if (input.throttle !== throttle)
           changeKey('ArrowUp', (throttle = input.throttle));
         if (input.brake !== brake)
@@ -84,15 +110,18 @@ test('MX-5 проходит два круга без лобби и возвра�
           if (steering)
             changeKey(steering === 1 ? 'ArrowRight' : 'ArrowLeft', true);
         }
-        window.advanceGameFrame();
+        const intermediate = !continuous && index < inputs.length - draws;
+        window.advanceGameFrame(intermediate ? 'intermediate' : undefined);
       }
       if (throttle) changeKey('ArrowUp', false);
       if (brake) changeKey('ArrowDown', false);
       if (steering)
         changeKey(steering === 1 ? 'ArrowRight' : 'ArrowLeft', false);
-    }, frames);
+    }, batch);
+  };
 
-  await page.goto('/');
+  if (quality) await prepareDrive(page, quality);
+  else await page.goto('/');
   await expect(page.locator('#lobby-status')).toContainText('Лобби недоступно');
   await page.getByRole('button', { name: 'Заезд на время' }).click();
   await expect(page.locator('canvas[aria-label="Bay Circuit"]')).toBeFocused();
@@ -155,9 +184,9 @@ test('MX-5 проходит два круга без лобби и возвра�
       ]
     : [];
   const capture = async (name: string) => {
-    const path = testInfo.outputPath(`${name}.jpg`);
+    const path = testInfo.outputPath(`${name}${suffix}.jpg`);
     await page.screenshot({ path, quality: 94 });
-    await testInfo.attach(name, { path });
+    await testInfo.attach(`${name}${suffix}`, { path });
   };
   for (let index = 0; index < replay.frames.length; index += batchSize) {
     const sample = views.find((view) => view.index === index);
@@ -168,21 +197,29 @@ test('MX-5 проходит два круга без лобби и возвра�
     const batch = replay.frames.slice(index, index + batchSize);
     if (lighting && index === 0) {
       await runReplay(batch.slice(0, 70));
-      for (const [name, hour, wetness] of [
-        ['day', 12, 0],
-        ['sunset', 17.4, 0],
-        ['night', 23, 0],
-        ['rain', 14, 1],
-      ] as const) {
-        await page.evaluate(
-          ({ hour, wetness }) => {
-            window.previewLight = { hour, wetness, particles: true };
-            window.advanceGameFrame(true);
-            window.advanceGameFrame(true);
-          },
-          { hour, wetness }
-        );
-        await capture(`start-${name}`);
+      const startViews: (Omit<
+        NonNullable<Window['previewLight']>,
+        'particles'
+      > & { name: string })[] = [
+        { name: 'day', hour: 12, wetness: 0 },
+        { name: 'sunset', hour: 17.4, wetness: 0 },
+        { name: 'night', hour: 23, wetness: 0 },
+        { name: 'rain', hour: 14, wetness: 1 },
+      ];
+      for (const profile of settings.environment.weather) {
+        if (profile.id === 'clear' || profile.id === 'sun-rain') continue;
+        const view = { ...profile, name: profile.id, hour: 14 };
+        startViews.push(view);
+        if (profile.storm)
+          startViews.push({ ...view, name: 'lightning', lightning: 1 });
+      }
+      for (const view of startViews) {
+        await page.evaluate((light) => {
+          window.previewLight = { ...light, particles: true };
+          window.advanceGameFrame('redraw');
+          window.advanceGameFrame('redraw');
+        }, view);
+        await capture(`start-${view.name}`);
       }
       await runReplay(batch.slice(70));
     } else await runReplay(batch);
@@ -191,16 +228,17 @@ test('MX-5 проходит два круга без лобби и возвра�
       if (index === 500) {
         await page.evaluate(() => {
           window.previewLight!.particles = false;
-          window.advanceGameFrame(true);
+          window.advanceGameFrame('redraw');
         });
         await capture('wet-road');
       }
     }
     if (index === 100) {
       await expect(page.locator('#course-distance')).toContainText('м');
-      const path = testInfo.outputPath('bay-circuit.png');
+      if (!lighting) continue;
+      const path = testInfo.outputPath(`bay-circuit${suffix}.png`);
       await page.screenshot({ path });
-      await testInfo.attach('Bay Circuit · набережная', {
+      await testInfo.attach(`Bay Circuit · набережная${suffix}`, {
         path,
       });
     }
@@ -239,4 +277,4 @@ test('MX-5 проходит два круга без лобби и возвра�
   await expect(
     page.getByRole('button', { name: 'Начать заезд' })
   ).toBeVisible();
-});
+}

@@ -118,36 +118,53 @@ export function addBayEnvironment(
   ];
   const arrow = material('reflective chevron', '#ffc078');
   arrow.emissiveColor.set(0.7, 0.38, 0.12);
-  for (const [distance, turn] of signs) {
-    const scale = distance < 500 ? 2.45 : 1;
+  function sign(
+    route: RoadWorld['route'],
+    distance: number,
+    turn: number,
+    scale: number,
+    bothSides = false
+  ) {
     const {
-      position: [x, , z],
+      position: [x, y, z],
       rotation,
-    } = circuit.route.at(distance, -turn * (halfWidth + 1.5 * scale));
-    box('turn sign post', [x, 1.05, z], [0.16, 2.1, 0.16], metal);
+    } = route.at(distance, -turn * (halfWidth + 1.5 * scale));
+    box('turn sign post', [x, y + 1.05, z], [0.16, 2.1, 0.16], metal);
     box(
       'turn sign panel',
-      [x, 2.35, z],
+      [x, y + 2.35, z],
       [1.6 * scale, 0.85 * scale, 0.12],
       metal,
       undefined,
       rotation
     );
-    // Both glyphs are made of short bars, so they read from the approach side.
+    // On two-way roads the same shape reads as a mirrored arrow from behind.
+    const depth = bothSides ? 0 : -0.09;
     for (const glyph of [-0.31 * scale, 0.31 * scale]) {
-      const px = x + glyph * Math.cos(rotation) - 0.09 * Math.sin(rotation);
-      const pz = z - glyph * Math.sin(rotation) - 0.09 * Math.cos(rotation);
+      const px = x + glyph * Math.cos(rotation) + depth * Math.sin(rotation);
+      const pz = z - glyph * Math.sin(rotation) + depth * Math.cos(rotation);
       for (const side of [-1, 1]) {
         box(
           'turn chevron',
-          [px, 2.35 + side * 0.12 * scale, pz],
-          [0.48 * scale, 0.14 * scale, 0.04],
+          [px, y + 2.35 + side * 0.12 * scale, pz],
+          [0.48 * scale, 0.14 * scale, bothSides ? 0.16 : 0.04],
           arrow,
           undefined,
           rotation,
           -side * turn * 0.54
         );
       }
+    }
+  }
+  for (const [distance, turn] of signs)
+    sign(circuit.route, distance, turn, distance < 500 ? 2.45 : 1);
+  for (const { id, route, closed, openings } of circuit.roads) {
+    if (closed || id === 'outer') continue;
+    for (let d = 24; d < route.length - 24; d += 24) {
+      if (openings.some(({ station }) => Math.abs(station - d) < 14)) continue;
+      const bend = route.at(d + 16).rotation - route.at(d - 16).rotation;
+      const turn = Math.atan2(Math.sin(bend), Math.cos(bend));
+      if (Math.abs(turn) > 0.2) sign(route, d, Math.sign(turn), 1.6, true);
     }
   }
 
@@ -157,8 +174,57 @@ export function addBayEnvironment(
   box('bay horizon', [0, -1.65, 0], [3000, 0.3, 3000], water);
   box('eastern mainland', [985, -0.75, 140], [1030, 1.4, 2380], land);
   box('northern mainland', [-200, -0.75, 1010], [1340, 1.4, 980], land);
-  box('western headland', [-1135, -0.75, -55], [730, 1.4, 2890], land);
+  box('western headland', [-1290, -0.75, -55], [420, 1.4, 2890], land);
+  box('north bluff', [-925, -0.75, 610], [310, 1.4, 1780], land);
+  box('western quay', [-925, -0.75, -1145], [310, 1.4, 710], quay);
   box('southern mainland', [140, -0.75, -1040], [1820, 1.4, 500], land);
+  box('freight terminal', [-110, -0.92, -483], [425, 1.7, 210], quay);
+  for (const x of [-120, -40]) {
+    for (const side of [-1, 1]) {
+      box('freight gantry', [x + 12 * side, 12, -495], [2, 24, 2], metal);
+      box('gantry foot', [x + 12 * side, 2, -495], [4, 4, 12], amber);
+    }
+    box('freight bridge', [x, 24, -495], [29, 2, 4], amber);
+    box('freight jib', [x, 26, -502], [3, 2.5, 43], metal);
+    box('crane cab', [x, 23, -512], [3.8, 3, 4], window);
+    box('crane cable', [x, 18, -520], [0.2, 14, 0.2], metal);
+    box('container grab', [x, 11, -520], [12, 0.8, 2.5], amber);
+  }
+  for (let i = 0; i < 12; i++) {
+    const x = -197 + i * 18;
+    box('freight stack', [x, 2.58, -561], [12.2, 5.28, 2.55], cargo[i % 3]!);
+    box(
+      'freight crate',
+      [x, 1.26, -568],
+      [12.2, 2.64, 2.55],
+      cargo[(i + 1) % 3]!
+    );
+  }
+  box('stone breakwater', [-956, -0.85, -548], [12, 2, 324], quay);
+  for (let i = 0; i < 9; i++) {
+    box(
+      'breakwater blocks',
+      [-955, 0.2, -410 - i * 32],
+      [8, 2, 10],
+      quay,
+      undefined,
+      i * 0.35
+    );
+  }
+  for (const z of [-404, -696]) {
+    for (let i = 0; i < 5; i++) {
+      const size = 5 - 0.5 * i;
+      box(
+        'channel beacon',
+        [-956, 1.65 + 3 * i, z],
+        [size, 3, size],
+        i % 2 ? cargo[0]! : white
+      );
+    }
+    box('beacon balcony', [-956, 15.4, z], [5, 0.55, 5], metal);
+    box('beacon light', [-956, 16.7, z], [2.4, 2.1, 2.4], amber);
+    box('beacon roof', [-956, 18, z], [3.6, 0.6, 3.6], metal);
+  }
 
   for (const [x, z, width, height, depth, yaw] of [
     [-840, 1205, 245, 103, 210, 0.35],
@@ -166,7 +232,7 @@ export function addBayEnvironment(
     [-257, 1020, 197, 76, 254, 0.34],
     [61, 1228, 193, 110, 231, 0.34],
     [748, 1020, 167, 107, 125, -0.28],
-    [1120, 1000, 285, 88, 225, 0.35],
+    [1140, 1000, 255, 88, 225, 0.35],
   ] as const) {
     box(
       'ridge base',
@@ -200,44 +266,85 @@ export function addBayEnvironment(
   );
   box('city landmark', [198, 29, 225], [24, 58, 24], walls[2]!);
   box('city landmark cap', [198, 59, 225], [26, 2, 26], amber);
-  for (const [index, [x, y, z]] of circuit.linkRoad.slice(0, -1).entries()) {
-    const [ex, ey, ez] = circuit.linkRoad[index + 1]!;
-    if (y === 0 && ey === 0) continue;
-    const dx = ex - x;
-    const dz = ez - z;
-    const rise = ey - y;
-    box(
-      'overpass deck',
-      [(x + ex) / 2, (y + ey) / 2 - 0.5, (z + ez) / 2],
-      [circuit.area.roadWidth, 0.8, Math.hypot(dx, rise, dz)],
-      metal,
-      undefined,
-      Math.atan2(dx, dz),
-      0,
-      -Math.atan2(rise, Math.hypot(dx, dz))
-    );
+  for (const { road, id, route } of circuit.roads) {
+    if (id === 'summit') {
+      for (let s = 60; s < route.length - 60; s += 32) {
+        const {
+          position: [x, y, z],
+          rotation,
+        } = route.at(s);
+        if (y < 1.5) continue;
+        box(
+          'summit pier',
+          [x, y / 2 - 0.6, z],
+          [5, y, 2.4],
+          quay,
+          undefined,
+          rotation
+        );
+        box(
+          'summit crossbeam',
+          [x, y - 1.3, z],
+          [13, 1.2, 3],
+          foundation,
+          undefined,
+          rotation
+        );
+        if (s > 420 && s < 870) {
+          const [rx, , rz] = route.at(s, 30).position;
+          const height = y + 5 + 5 * Math.sin(s / 40);
+          box(
+            'summit rock terrace',
+            [rx, height / 2 - 0.2, rz],
+            [22, height, 36],
+            ridge,
+            undefined,
+            rotation
+          );
+        }
+      }
+    }
+    for (const [index, [x, y, z]] of road.slice(0, -1).entries()) {
+      const [ex, ey, ez] = road[index + 1]!;
+      if (y === 0 && ey === 0 && id !== 'dockside' && id !== 'inlet') continue;
+      const dx = ex - x;
+      const dz = ez - z;
+      const rise = ey - y;
+      box(
+        'overpass deck',
+        [(x + ex) / 2, (y + ey) / 2 - 0.5, (z + ez) / 2],
+        [circuit.area.roadWidth, 0.8, Math.hypot(dx, rise, dz) + 1],
+        metal,
+        undefined,
+        Math.atan2(dx, dz),
+        0,
+        -Math.atan2(rise, Math.hypot(dx, dz))
+      );
+    }
   }
   for (const x of [706, 947]) {
     for (const z of [81, 137]) {
       box('overpass column', [x, 3.6, z], [1.8, 7.2, 1.8], quay);
     }
   }
-  for (const [x, , z] of circuit.junctions) {
-    for (const side of [-1, 1]) {
-      box(
-        'junction sign post',
-        [x + 17, 1.5, z + side * 9],
-        [0.2, 3, 0.2],
-        metal
-      );
-      box(
-        'junction sign',
-        [x + 17, 2.9, z + side * 9],
-        [2.4, 0.8, 0.18],
-        amber,
-        undefined,
-        Math.PI / 2
-      );
+  for (const { route, closed } of circuit.roads) {
+    if (closed) continue;
+    for (const station of [10, route.length - 10]) {
+      for (const side of [-1, 1]) {
+        const {
+          position: [x, , z],
+          rotation,
+        } = route.at(station, side * 9);
+        box('junction sign post', [x, 1.5, z], [0.2, 3, 0.2], metal);
+        box(
+          'junction sign',
+          [x, 2.9, z],
+          [2.4, 0.8, 0.18],
+          amber,
+          undefined,
+          rotation
+        );
+      }
     }
   }
 }

@@ -1,7 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import { content, settings } from '@game/content';
+import { content, playableVehicles, settings } from '@game/content';
+import { chooseCar } from './garage.ts';
 import { buildRoadWorld, type DriveState } from '@game/core';
-import { minimapPoint } from '../../apps/client/src/ui/hud/minimap.ts';
+import { radarPoint } from '../../apps/client/src/ui/hud/minimap.ts';
 import type { RoomObservation } from '../../apps/client/src/scenes/drive-observer.ts';
 
 declare global {
@@ -15,9 +16,39 @@ test.use({
   viewport: { width: 900, height: 560 },
 });
 
-async function enterRoom(page: Page, name: string, code?: string) {
-  await page.goto('/');
-  return joinRoom(page, name, code);
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => {
+    window.limitRoomRendering = true;
+  });
+});
+
+async function newGuest(host: Page) {
+  const guest = await host.context().newPage();
+  await guest.setViewportSize({ width: 640, height: 420 });
+  await guest.addInitScript(() => {
+    localStorage.setItem(
+      'afterlight.preferences',
+      JSON.stringify({ quality: 'low' })
+    );
+  });
+  return guest;
+}
+
+async function openGuest(host: Page) {
+  const guest = await newGuest(host);
+  await guest.goto('/');
+  return guest;
+}
+
+async function createPair(host: Page) {
+  // Preferences are shared across tabs. Load the host before guests set low quality.
+  await host.goto('/');
+  const [code, guest] = await Promise.all([
+    joinRoom(host, 'Мира'),
+    openGuest(host),
+  ]);
+  expect(await joinRoom(guest, 'Лев', code)).toBe(code);
+  return { code, guest };
 }
 
 async function joinRoom(page: Page, name: string, code?: string) {
@@ -64,7 +95,8 @@ test('клиент старой версии получает отказ до в
   context,
 }) => {
   test.setTimeout(75_000);
-  const code = await enterRoom(page, 'Мира');
+  await page.goto('/');
+  const code = await joinRoom(page, 'Мира');
   const stale = await context.newPage();
   await stale.addInitScript((contentVersion) => {
     const fetch = window.fetch.bind(window);
@@ -111,13 +143,14 @@ test('поздний вход в середине перехода к дождю
       client === page ? 'low' : 'medium'
     );
   }
-  const code = await enterRoom(page, 'Мира');
+  await page.goto('/');
+  const [code] = await Promise.all([joinRoom(page, 'Мира'), guest.goto('/')]);
   for (const operation of ['hold', 'rain']) {
     expect((await request.post(`/game/__e2e/${code}/${operation}`)).ok()).toBe(
       true
     );
   }
-  await enterRoom(guest, 'Лев', code);
+  await joinRoom(guest, 'Лев', code);
   const read = (client: Page) =>
     client.evaluate(() => window.readRoom().environment);
   await expect.poll(async () => (await read(page)).wetness).toBe(0.5);
@@ -133,45 +166,68 @@ test('поздний вход в середине перехода к дождю
     }
     expect(await read(guest)).toEqual(await read(page));
   }
-  const night = await read(guest);
+  expect((await request.post(`/game/__e2e/${code}/storm`)).ok()).toBe(true);
+  await expect.poll(async () => (await read(guest)).storm).toBe(0.5);
+  const storm = await read(guest);
+  expect(storm.grip).toBeCloseTo(0.685);
+  expect(storm.downpour).toBe(1);
+  await expect.poll(() => read(page)).toEqual(storm);
   await page.close();
   await expect(guest.locator('#room-players')).toHaveText('Лев · хост · вы');
-  expect(await read(guest)).toEqual(night);
+  expect(await read(guest)).toEqual(storm);
 });
 
-test('двое входят по коду, видят движение и получают одинаковые результаты двух кругов', async ({
+test(
+  'вход по коду и движение гостя на экране хоста',
+  { tag: '@smoke' },
+  async ({ page }) => {
+    test.setTimeout(75_000);
+    const { guest } = await createPair(page);
+    for (const player of [page, guest]) {
+      await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
+        'Мира · хост'
+      );
+      await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
+        'Лев'
+      );
+    }
+
+    const label = page
+      .locator('#online-nametags')
+      .getByText('Лев', { exact: true });
+    await expect(label).toBeVisible();
+    const oldTop = await label.evaluate((node) => node.style.top);
+    await guest.bringToFront();
+    const started = performance.now();
+    await guest.keyboard.down('ArrowUp');
+    await expect
+      .poll(() => label.evaluate((node) => node.style.top), {
+        intervals: [50],
+      })
+      .not.toBe(oldTop);
+    test.info().annotations.push({
+      type: 'input-to-remote-motion',
+      description: `${Math.round(performance.now() - started)} ms`,
+    });
+    await expect
+      .poll(async () =>
+        Number(await guest.locator('#drive-speed').textContent())
+      )
+      .toBeGreaterThan(8);
+    await guest.keyboard.up('ArrowUp');
+  }
+);
+
+test('двое получают одинаковые результаты двух кругов', async ({
   page,
-  context,
   request,
 }) => {
   test.setTimeout(100_000);
-  const code = await enterRoom(page, 'Мира');
-  const guest = await context.newPage();
-  await enterRoom(guest, 'Лев', code);
-  for (const player of [page, guest]) {
-    await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
-      'Мира · хост'
-    );
-    await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
-      'Лев'
-    );
-  }
-
-  await guest.bringToFront();
+  const { code, guest } = await createPair(page);
   await guest.keyboard.down('ArrowUp');
   await expect
     .poll(async () => Number(await guest.locator('#drive-speed').textContent()))
     .toBeGreaterThan(8);
-  await guest.keyboard.up('ArrowUp');
-  const label = page
-    .locator('#online-nametags')
-    .getByText('Лев', { exact: true });
-  await expect(label).toBeVisible();
-  const oldTop = await label.evaluate((node) => node.style.top);
-  await guest.keyboard.down('ArrowUp');
-  await expect
-    .poll(() => label.evaluate((node) => node.style.top))
-    .not.toBe(oldTop);
   await guest.keyboard.up('ArrowUp');
   await guest.keyboard.press('r');
   await expect(guest.locator('#drive-speed')).toHaveText('0');
@@ -246,18 +302,38 @@ test('двое входят по коду, видят движение и пол
   await expect(start).toBeVisible();
   await start.click();
   await expect(guest.locator('#race-message')).toHaveText('3');
+  expect((await testClock('start')).ok()).toBe(true);
+  await expect(page.locator('#course-guide')).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(page.locator('#race-penalty')).toHaveText('+3.000 с');
+  await Promise.all(
+    [page, guest].map((driver) => driver.locator('#pause-drive').click())
+  );
+  expect((await testClock('replay-timeout')).ok()).toBe(true);
+  for (const dialog of dialogs) await expect(dialog).toBeVisible();
+  await expect(rows[0]!.first()).toContainText('Мира');
+  await expect(rows[0]!.first()).toContainText('+00:03.000');
+  await expect(rows[0]!.last()).toContainText('Лев');
+  await expect(rows[0]!.last().locator('td').first()).toHaveText('DNF');
+  expect(await rows[0]!.allTextContents()).toEqual(
+    await rows[1]!.allTextContents()
+  );
 });
 
 test('частичный старт, поздний вход, лимит комнаты и смена хоста', async ({
   page,
-  context,
 }) => {
   test.setTimeout(100_000);
-  const code = await enterRoom(page, 'Хост');
-  const racer = await context.newPage();
-  const spectator = await context.newPage();
-  await enterRoom(racer, 'Гонщик', code);
-  await enterRoom(spectator, 'Гость', code);
+  await page.goto('/');
+  const [code, racer, spectator, late, fifth] = await Promise.all([
+    joinRoom(page, 'Хост'),
+    openGuest(page),
+    openGuest(page),
+    openGuest(page),
+    openGuest(page),
+  ]);
+  await joinRoom(racer, 'Гонщик', code);
+  await joinRoom(spectator, 'Гость', code);
   await spectator.bringToFront();
   await spectator.keyboard.down('ArrowUp');
   await expect
@@ -274,12 +350,13 @@ test('частичный старт, поздний вход, лимит ком�
   await page.getByRole('button', { name: 'Начать заезд' }).click();
   await expect(racer.locator('#race-message')).toHaveText('3');
   await expect(spectator.locator('#race-hud')).toBeHidden();
-  const late = await context.newPage();
-  await enterRoom(late, 'Поздний гость', code);
+  // The lap is already 1/2 during countdown. Closing the host then would
+  // correctly cancel a two-player start rather than transfer a running race.
+  await expect(racer.locator('#course-guide')).toBeVisible({ timeout: 10_000 });
+  await joinRoom(late, 'Поздний гость', code);
   await expect(late.locator('#race-hud')).toBeHidden();
 
-  const fifth = await context.newPage();
-  await fifth.goto('/');
+  await fifth.bringToFront();
   await fifth.getByLabel('Имя игрока').fill('Пятый');
   await fifth.getByLabel('Код комнаты').fill(code);
   await fifth.getByRole('button', { name: 'Войти', exact: true }).click();
@@ -294,6 +371,7 @@ test('частичный старт, поздний вход, лимит ком�
   );
   await racer.bringToFront();
   await racer.keyboard.press('Escape');
+  await expect(racer.locator('#abandon-race')).toBeVisible();
   await racer.getByRole('button', { name: 'Отказаться от заезда' }).click();
   await expect(racer.locator('#race-hud')).toBeHidden();
 });
@@ -303,25 +381,21 @@ test('мини-карты в комнате показывают флаг, ку�
   context,
 }) => {
   test.setTimeout(75_000);
-  const guest = await context.newPage();
-  for (const player of [page, guest]) {
-    await player.addInitScript(() => {
-      window.observeRaceRoom = (read) => {
-        window.readMinimapPose = () => read().pose;
-      };
-    });
-  }
+  await context.addInitScript(() => {
+    window.observeRaceRoom = (read) => {
+      window.readMinimapPose = () => read().pose;
+    };
+  });
   const mapOf = (player: Page) =>
     player.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
   const world = buildRoadWorld(
     content.worlds['afterlight-bay'],
     content.circuits['bay-circuit']
   );
-  const point = (x: number, z: number) => minimapPoint(x, z, world.halfSize);
-  const [eventX, , eventZ] = world.gates.at(-1)!.position;
-  const event = point(eventX, eventZ);
-  const code = await enterRoom(page, 'Мира');
-  await enterRoom(guest, 'Лев', code);
+  const [, , eventZ] = world.gates.at(-1)!.position;
+  // The flag moves clear of the player's arrow on the starting grid.
+  const event = { x: 140, y: 108 };
+  const { guest } = await createPair(page);
 
   function pixel(player: Page, x: number, y: number) {
     return mapOf(player).evaluate(
@@ -351,14 +425,15 @@ test('мини-карты в комнате показывают флаг, ку�
   await guest.keyboard.press('r');
   await expect.poll(async () => (await pose()).speed).toBe(0);
   const { x, z, yaw } = await pose();
-  const marker = point(x, z);
+  const host = await page.evaluate(() => window.readMinimapPose());
+  const marker = radarPoint(x - host.x, z - host.z);
   await page.bringToFront();
   await expect
     .poll(() => pixel(page, marker.x, marker.y))
     .toEqual([105, 211, 255, 255]);
   await guest.bringToFront();
   const tip = () =>
-    pixel(guest, marker.x + Math.sin(yaw) * 4, marker.y - Math.cos(yaw) * 4);
+    pixel(guest, 120 + Math.sin(yaw) * 4, 120 - Math.cos(yaw) * 4);
   await expect.poll(tip).toEqual([246, 255, 255, 255]);
   await guest.close();
   await page.bringToFront();
@@ -367,9 +442,64 @@ test('мини-карты в комнате показывают флаг, ку�
     .not.toEqual([105, 211, 255, 255]);
 });
 
+test('четыре разных машины проходят два круга с общей таблицей', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const ids = ['gtr', '350z', 'm3', 'supra'] as const;
+  const players = [
+    page,
+    ...(await Promise.all(ids.slice(1).map(() => newGuest(page)))),
+  ];
+  await Promise.all(
+    players.map(async (client, i) => {
+      await client.goto('/');
+      await chooseCar(client, ids[i]!);
+    })
+  );
+  const code = await joinRoom(page, 'Игрок 1');
+  await Promise.all(
+    players
+      .slice(1)
+      .map((client, i) => joinRoom(client, `Игрок ${i + 2}`, code))
+  );
+  const clock = async (action: string) => {
+    const response = await request.post(`/game/__e2e/${code}/${action}`);
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  await clock('hold');
+  await page.locator('#start-race').click();
+  await Promise.all(
+    players.map(async (client, i) => {
+      await expect(client.locator('#drive-car')).toHaveText(
+        playableVehicles[ids[i]!].name
+      );
+      await expect(client.locator('#race-message')).toHaveText('3');
+      await client.locator('#pause-drive').click();
+    })
+  );
+  await clock('start');
+  await clock('replay');
+  const rows = page.locator('#online-results tbody tr');
+  await expect(rows).toHaveCount(4);
+  for (const [i, id] of ids.entries()) {
+    const row = rows.filter({ hasText: `Игрок ${i + 1}` });
+    await expect(row.locator('td').nth(2)).toHaveText(
+      playableVehicles[id].name
+    );
+    await expect(row).toContainText('2/2');
+    await expect(row).not.toContainText('DNF');
+  }
+  const standings = await rows.allTextContents();
+  for (const client of players.slice(1))
+    await expect(client.locator('#online-results tbody tr')).toHaveText(
+      standings
+    );
+});
+
 test('задержка сети, повторные входы и три заезда в одной комнате', async ({
   page,
-  context,
   request,
 }) => {
   test.setTimeout(120_000);
@@ -386,12 +516,20 @@ test('задержка сети, повторные входы и три зае�
     };
   }
   const ada = await preparePlayer(page, 'Ада');
-  const boris = await preparePlayer(await context.newPage(), 'Борис');
-  const vera = await preparePlayer(await context.newPage(), 'Вера');
-  const gleb = await preparePlayer(await context.newPage(), 'Глеб');
-  const code = await enterRoom(ada.page, ada.name);
+  await page.goto('/');
+  async function prepareGuest(name: string) {
+    const driver = await preparePlayer(await newGuest(page), name);
+    await driver.page.goto('/');
+    return driver;
+  }
+  const [code, boris, vera, gleb] = await Promise.all([
+    joinRoom(ada.page, ada.name),
+    prepareGuest('Борис'),
+    prepareGuest('Вера'),
+    prepareGuest('Глеб'),
+  ]);
   for (const guest of [boris, vera, gleb])
-    await enterRoom(guest.page, guest.name, code);
+    await joinRoom(guest.page, guest.name, code);
 
   const clock = async (operation: string) => {
     const response = await request.post(`/game/__e2e/${code}/${operation}`);
@@ -437,24 +575,29 @@ test('задержка сети, повторные входы и три зае�
       await expect(host.roster.getByRole('listitem')).toHaveCount(field.length);
       await expect(host.roster).toContainText(`${host.name} · хост`);
       await host.start.click();
-      for (const driver of field) await expect(driver.message).toHaveText('3');
+      const checkMessages = (text: string) =>
+        Promise.all(
+          field.map(({ message }) => expect(message).toHaveText(text))
+        );
+      await checkMessages('3');
 
       if (field.length === 2) {
         // The last two must be able to start again after a cancelled countdown.
         await rejoin(host, nextHost, field.length);
         await expect(nextHost.hud).toBeHidden();
         await nextHost.start.click();
-        for (const driver of field)
-          await expect(driver.message).toHaveText('3');
+        await checkMessages('3');
         finishers.push(host);
       }
 
-      for (const driver of finishers)
-        await driver.page.getByRole('button', { name: 'Меню' }).click();
+      await Promise.all(
+        finishers.map((driver) =>
+          driver.page.getByRole('button', { name: 'Меню' }).click()
+        )
+      );
       await host.page.bringToFront();
       await clock('start');
-      for (const driver of field)
-        await expect(driver.message).toHaveText('Старт!');
+      await checkMessages('Старт!');
       if (field.length > 2) {
         await host.page.keyboard.press('r');
         await expect(host.page.locator('#race-penalty')).toHaveText('+3.000 с');
@@ -464,18 +607,21 @@ test('задержка сети, повторные входы и три зае�
       await clock('replay');
       const table = nextHost.results.locator('tbody tr');
       await expect(table).toHaveCount(field.length);
-      for (const driver of finishers) {
-        await expect(driver.results).toBeVisible();
-        await expect(table.filter({ hasText: driver.name })).toContainText(
-          '2/2'
-        );
-        await expect(table.filter({ hasText: driver.name })).not.toContainText(
-          'DNF'
-        );
-        expect(
-          await driver.results.locator('tbody tr').allTextContents()
-        ).toEqual(await table.allTextContents());
-      }
+      const standings = await table.allTextContents();
+      await Promise.all(
+        finishers.map(async (driver) => {
+          await expect(driver.results).toBeVisible();
+          await expect(table.filter({ hasText: driver.name })).toContainText(
+            '2/2'
+          );
+          await expect(
+            table.filter({ hasText: driver.name })
+          ).not.toContainText('DNF');
+          expect(
+            await driver.results.locator('tbody tr').allTextContents()
+          ).toEqual(standings);
+        })
+      );
       if (field.length > 2) {
         const dnf = table.filter({ hasText: host.name });
         await expect(dnf.locator('td').first()).toHaveText('DNF');
@@ -484,10 +630,13 @@ test('задержка сети, повторные входы и три зае�
         await host.page.getByRole('button', { name: 'Меню' }).click();
         await host.page.getByRole('button', { name: 'Главное меню' }).click();
       }
-      for (const driver of finishers)
-        await driver.results
-          .getByRole('button', { name: 'Продолжить езду' })
-          .click();
+      await Promise.all(
+        finishers.map((driver) =>
+          driver.results
+            .getByRole('button', { name: 'Продолжить езду' })
+            .click()
+        )
+      );
       await expect(nextHost.start).toBeVisible();
     });
   }

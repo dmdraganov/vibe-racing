@@ -1,4 +1,9 @@
-import { content, settings } from '@game/content';
+import {
+  content,
+  playableVehicles,
+  settings,
+  type VehicleId,
+} from '@game/content';
 import {
   advanceWeather,
   buildRoadWorld,
@@ -19,7 +24,8 @@ export const replayWeatherRandom = () => 0;
 export async function makeCircuitReplay(
   gridIndex = 0,
   reset = true,
-  startTick = settings.race.countdownSeconds * settings.physics.tickRate
+  startTick = settings.race.countdownSeconds * settings.physics.tickRate,
+  vehicleId: VehicleId = 'mx5'
 ) {
   const { physics, nitro, environment } = settings;
   const { tickRate } = physics;
@@ -32,7 +38,7 @@ export async function makeCircuitReplay(
   const drive = await createFreeDrive(
     physics,
     circuit.area,
-    content.vehicles.mx5.physics,
+    playableVehicles[vehicleId].physics,
     nitro,
     content.surfaces[config.surface].grip
   );

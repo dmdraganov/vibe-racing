@@ -1,4 +1,4 @@
-import type { VehicleConfig } from '../types/vehicle.ts';
+import type { TestVehicleConfig } from '../types/vehicle.ts';
 
 export const sport = {
   id: 'sport',
@@ -10,4 +10,4 @@ export const sport = {
     maxSteeringAngle: 0.6,
     grip: 1.4,
   },
-} satisfies VehicleConfig;
+} satisfies TestVehicleConfig;

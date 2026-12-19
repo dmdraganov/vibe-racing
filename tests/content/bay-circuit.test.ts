@@ -26,8 +26,10 @@ test('Bay Circuit имеет замкнутую асфальтовую доро�
   expect(gates.at(-1)?.position).toEqual(route.at(0).position);
 });
 
-test('на стартовой решётке помещаются все четыре MX-5', () => {
-  const { width, length } = content.vehicles.mx5.physics;
+test('на стартовой решётке помещаются четыре машины любого профиля', () => {
+  const vehicles = Object.values(content.vehicles);
+  const width = Math.max(...vehicles.map(({ physics }) => physics.width));
+  const length = Math.max(...vehicles.map(({ physics }) => physics.length));
   expect(spawnPoints).toHaveLength(settings.maxPlayers);
   const {
     position: [startX, , startZ],
