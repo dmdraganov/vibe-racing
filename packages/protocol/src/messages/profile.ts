@@ -23,7 +23,7 @@ export function isProfileToken(value: unknown): value is string {
   );
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null) return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
@@ -33,7 +33,7 @@ function isSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);
 }
 
-function readRecords(value: unknown): Record<string, number> | null {
+export function readRecords(value: unknown): Record<string, number> | null {
   if (!isObject(value)) return null;
   const records = new Map<string, number>();
   for (const [key, seconds] of Object.entries(value)) {

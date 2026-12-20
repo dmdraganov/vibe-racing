@@ -1,10 +1,12 @@
 import type { EconomySettings } from '@game/content';
+import { stockVehicle, type VehicleState } from './garage.ts';
 import type { RaceResult } from './race/circuit-race.ts';
 
 export interface PlayerProfile {
   profileId: string;
   credits: number;
   ownedVehicles: string[];
+  garage: Record<string, VehicleState>;
   records: Record<string, number>;
 }
 
@@ -50,6 +52,7 @@ export function createProfile(
     profileId,
     credits: rules.initialCredits,
     ownedVehicles: [rules.initialVehicle],
+    garage: { [rules.initialVehicle]: stockVehicle() },
     records: {},
   };
 }
@@ -68,7 +71,8 @@ export function raceOutcome(
   result: RaceResult,
   nightAtStart: boolean,
   place: number | null,
-  rules: EconomySettings
+  rules: EconomySettings,
+  setup = 'stock'
 ): RaceOutcome {
   const {
     status,
@@ -90,7 +94,7 @@ export function raceOutcome(
     eventId,
     routeId: rules.routeId,
     vehicleId,
-    setup: 'stock',
+    setup,
     nightAtStart,
     nightBonus: delta - base,
     place,

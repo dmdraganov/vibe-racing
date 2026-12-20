@@ -62,6 +62,10 @@ export function createPrediction(
 
   return {
     step,
+    replaceDrive(next: FreeDrive) {
+      drive = next;
+      revision = -1;
+    },
     neutral() {
       if (revision < 0) return;
       // The server drops its queued frames on receipt, including any still in transit.
@@ -77,7 +81,14 @@ export function createPrediction(
       tick = serverTick;
       weather = schedule;
       const before = drive.getState();
-      drive.restore(player.car);
+      const { car } = player;
+      if (car.cooldowns) {
+        const damageCooldowns = car.cooldowns.split(',').map((pair) => {
+          const [barrier, ticks] = pair.split(':');
+          return { barrier: Number(barrier), ticks: Number(ticks) };
+        });
+        drive.restore(car, damageCooldowns);
+      } else drive.restore(car);
       if (revision !== player.revision) {
         revision = player.revision;
         pending = [];

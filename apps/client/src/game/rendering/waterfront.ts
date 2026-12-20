@@ -413,6 +413,30 @@ export function addWaterfront(
   const lamp = material('beacon', '#ffcc80');
   lamp.emissiveColor = Color3.FromHexString('#ffb85b');
   const walk = material('sandstone promenade', '#c4b099');
+  for (const {
+    district,
+    position: [x, , z],
+    rotation,
+  } of world.repairStations) {
+    if (district !== 'coast' && district !== 'mountains') continue;
+    const batch = new Batch();
+    const leaves = new Batch();
+    const distant = new Batch();
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const dx = 4.5 + side * (district === 'coast' ? 12 + i : 22 + i * 5);
+        const dz = 9 + i * 5;
+        const px = x + dx * Math.cos(rotation) + dz * Math.sin(rotation);
+        const pz = z - dx * Math.sin(rotation) + dz * Math.cos(rotation);
+        if (district === 'coast') palm(batch, leaves, distant, px, pz, dx);
+        else rock(batch, px, pz, 6 + i * 2, 4 + i * 5 + side, dx);
+      }
+    }
+    batch.commit(scene, `${district} service backdrop`, stone);
+    const near = leaves.commit(scene, 'service palms', foliage);
+    const far = distant.commit(scene, 'distant service palms', foliage);
+    if (near && far) near.addLODLevel(125, far);
+  }
   const [axis] = world.route.at(0).position;
   const west = axis - world.area.roadWidth / 2;
   const east = axis + world.area.roadWidth / 2;

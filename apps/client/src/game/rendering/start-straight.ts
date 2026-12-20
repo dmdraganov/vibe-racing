@@ -146,13 +146,19 @@ export function addStartStraight(
       }
     }
   }
-  for (const { route: axis, openings, closed } of world.roads) {
+  for (const { route: axis, openings, driveways, closed } of world.roads) {
     const start = closed ? 11 + Math.ceil((length - 11) / 32) * 32 : 43;
     const end = axis.length - (closed ? 36 : 12);
     for (let d = start; d < end; d += 32) {
       if (openings.some(({ station }) => Math.abs(d - station) < half + 2))
         continue;
       for (const side of [-1, 1]) {
+        if (
+          driveways.some(
+            (cut) => cut.side === side && Math.abs(cut.station - d) < 17
+          )
+        )
+          continue;
         const {
           position: [px, y, pz],
           rotation,

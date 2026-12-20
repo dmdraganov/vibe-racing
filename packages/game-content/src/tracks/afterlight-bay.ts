@@ -14,6 +14,18 @@ export const afterlightBay = {
     { id: 'docks', distance: 1925, district: 'port' },
     { id: 'quay', distance: 2290, district: 'coast' },
   ],
+  serviceModels: [
+    '/assets/tracks/afterlight-bay/props/service-lod0.glb',
+    '/assets/tracks/afterlight-bay/props/service-lod1.glb',
+    '/assets/tracks/afterlight-bay/props/service-lod2.glb',
+  ],
+  services: [
+    { section: 'outer-north-junction', distance: 60, side: -1 },
+    { section: 'outer-highway', distance: 1331, side: 1 },
+    { section: 'outer-observatory', distance: 3527, side: 1 },
+    { section: 'outer-west-quay', distance: 630, side: -1 },
+    { section: 'dockside-docks', distance: 342, side: 1 },
+  ],
   links: [
     {
       id: 'outer',

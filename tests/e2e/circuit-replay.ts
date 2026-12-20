@@ -20,6 +20,10 @@ const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
 export const replayTicksPerFrame = 6;
 export const replayWeatherRandom = () => 0;
 
+// Reverse into the facade, turn right towards the bay, then brake with
+// both pedals. Durations are in six-tick keyboard frames.
+export const stationReplay = { reverse: 20, right: 14, straight: 6, brake: 10 };
+
 // Generate a keyboard replay with a geometric target ahead of the car.
 // The browser plays the inputs back through its normal keyboard handler.
 export async function makeCircuitReplay(

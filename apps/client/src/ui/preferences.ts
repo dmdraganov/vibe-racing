@@ -48,7 +48,7 @@ export function bindPreferences() {
   }
   const summary = dialog.querySelector('#quality-summary')!;
   function describe() {
-    summary.textContent = `Масштаб рендера ${scale[current.quality]}% · Тени, дождь и дальность обзора зависят от качества.`;
+    summary.textContent = `Масштаб рендера ${scale[current.quality]}%. Тени, дождь и дальность обзора зависят от качества.`;
   }
   describe();
   for (const radio of dialog.querySelectorAll<HTMLInputElement>(

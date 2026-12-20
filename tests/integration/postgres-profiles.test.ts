@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { EventOutcome } from '@game/core';
+import {
+  stockVehicle,
+  type EventOutcome,
+  type GarageCommand,
+} from '@game/core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
@@ -79,7 +83,7 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     await applyMigrations();
     const history = 'SELECT * FROM __drizzle_migrations ORDER BY id';
     const before = (await database.query(history)).rows;
-    expect(before).toHaveLength(2);
+    expect(before).toHaveLength(3);
     await applyMigrations();
     expect((await database.query(history)).rows).toEqual(before);
     expect(success(await store.login()).profile.credits).toBe(3000);
@@ -126,7 +130,11 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
   }
 
   test('переход с P1.2 сохраняет токен, баланс, порядок машин, рекорды и квитанции', async () => {
-    const { profile, token, receipt } = await legacyDatabase();
+    const { profile: legacy, token, receipt } = await legacyDatabase();
+    const profile = {
+      ...legacy,
+      garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+    };
     expect(await store.login(token)).toBe('unavailable');
     await applyMigrations();
     await applyMigrations();
@@ -163,7 +171,13 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
       profile,
     ]);
     await applyMigrations();
-    expect(await store.login(token)).toEqual({ profile, token });
+    expect(await store.login(token)).toEqual({
+      profile: {
+        ...profile,
+        garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+      },
+      token,
+    });
   });
 
   test('Drizzle принимает уже обновлённую P1.2.1 без повторной выплаты', async () => {
@@ -173,6 +187,9 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     const saved = success(await store.settle(profile.profileId, outcome));
     // Reproduce the pre-Drizzle installation with the same four game tables.
     await database.query(`
+      ALTER TABLE afterlight_player_vehicles
+        DROP COLUMN hp, DROP COLUMN engine, DROP COLUMN turbo, DROP COLUMN gear,
+        DROP COLUMN brake, DROP COLUMN suspension, DROP COLUMN tire, DROP COLUMN nitro;
       DROP TABLE __drizzle_migrations;
       CREATE TABLE afterlight_migrations (
         version integer PRIMARY KEY, hash text NOT NULL,
@@ -190,6 +207,107 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     ).toEqual([{ old: null }]);
     expect(await store.login(token)).toEqual({ profile: saved.profile, token });
     expect(await store.settle(profile.profileId, outcome)).toEqual(saved);
+  });
+
+  test('покупка, тюнинг и урон сохраняются однократно вместе с балансом', async () => {
+    await applyMigrations();
+    const {
+      profile: { profileId },
+      token,
+    } = success(await store.login());
+    const vehicleId = '350z';
+    const buy = { eventId: randomUUID(), kind: 'buy', vehicleId } as const;
+    expect(await store.garage(profileId, buy)).toBe('insufficient');
+    const race = { ...raceOutcome(90), delta: 20000 };
+    const funded = success(await store.settle(profileId, race));
+    expect(
+      await store.garage(profileId, { ...buy, eventId: race.eventId })
+    ).toBe('conflict');
+    const [first, duplicate] = await Promise.all([
+      store.garage(profileId, buy),
+      store.garage(profileId, buy),
+    ]);
+    expect(duplicate).toEqual(first);
+    const bought = success(first);
+    expect(bought.profile.ownedVehicles).toEqual(['mx5', vehicleId]);
+    expect(bought.profile.credits).toBe(funded.profile.credits - 10000);
+    expect(
+      await store.settle(profileId, { ...race, eventId: buy.eventId })
+    ).toBe('conflict');
+    const upgrade: GarageCommand = {
+      eventId: randomUUID(),
+      kind: 'upgrade',
+      vehicleId,
+      category: 'engine',
+      level: 1,
+    };
+    const tuned = success(await store.garage(profileId, upgrade));
+    expect(tuned.profile.credits).toBe(bought.profile.credits - 1500);
+    expect(
+      await store.garage(profileId, { ...upgrade, category: 'gear' })
+    ).toBe('conflict');
+    const damaged = success(
+      await store.garage(profileId, {
+        eventId: randomUUID(),
+        kind: 'damage',
+        vehicleId,
+        damage: 20,
+      })
+    );
+    expect(damaged.profile.garage[vehicleId]).toMatchObject({
+      hp: 80,
+      levels: { engine: 1 },
+    });
+    expect(damaged.profile.garage.mx5).toEqual(stockVehicle());
+    expect(await store.login(token)).toEqual({
+      profile: damaged.profile,
+      token,
+    });
+    expect(await store.garage(profileId, buy)).toEqual({
+      profile: damaged.profile,
+      receipt: bought.receipt,
+    });
+    const repaired = success(
+      await store.garage(profileId, {
+        eventId: randomUUID(),
+        kind: 'repair',
+        vehicleId,
+        hp: 80,
+      })
+    );
+    expect(repaired.profile.garage[vehicleId]).toMatchObject({
+      hp: 100,
+      levels: { engine: 1 },
+    });
+    expect(await store.login(token)).toEqual({
+      profile: repaired.profile,
+      token,
+    });
+  });
+
+  test('ошибка записи квитанции откатывает тюнинг и списание', async () => {
+    await applyMigrations();
+    const guest = success(await store.login());
+    const command: GarageCommand = {
+      eventId: randomUUID(),
+      kind: 'upgrade',
+      vehicleId: 'mx5',
+      category: 'tire',
+      level: 1,
+    };
+    await database.query(
+      'ALTER TABLE afterlight_event_receipts ADD CONSTRAINT fail CHECK (false)'
+    );
+    expect(await store.garage(guest.profile.profileId, command)).toBe(
+      'unavailable'
+    );
+    expect(await store.login(guest.token)).toEqual(guest);
+    await database.query(
+      'ALTER TABLE afterlight_event_receipts DROP CONSTRAINT fail'
+    );
+    const retry = success(await store.garage(guest.profile.profileId, command));
+    expect(retry.profile.garage.mx5?.levels.tire).toBe(1);
+    expect(await store.garage(guest.profile.profileId, command)).toEqual(retry);
   });
 
   test('гостевой токен выдаётся сервером, хранится только хеш, неверные токены не создают профиль', async () => {

@@ -1,7 +1,12 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test';
 import { settings } from '@game/content';
-import { raceOutcome, type EventOutcome } from '@game/core';
+import {
+  raceOutcome,
+  stockVehicle,
+  type EventOutcome,
+  type GarageCommand,
+} from '@game/core';
 import { abortNextReceipt } from './profile-storage.ts';
 
 type LocalProfiles = typeof import('../../apps/client/src/profiles/local.ts');
@@ -36,6 +41,16 @@ function load(page: Page) {
     const { loadLocalProfile }: LocalProfiles = await import(path);
     return loadLocalProfile();
   }, modulePath);
+}
+
+function garage(page: Page, command: GarageCommand) {
+  return page.evaluate(
+    async ({ path, command }) => {
+      const { saveLocalGarage }: LocalProfiles = await import(path);
+      return saveLocalGarage(command);
+    },
+    { path: modulePath, command }
+  );
 }
 
 test.beforeEach(async ({ context }) => {
@@ -121,6 +136,84 @@ test('прерванная запись откатывает баланс и к�
   const profile = await load(page);
   expect(profile?.credits).toBe(initialCredits + drift.delta + finish.delta);
   expect(Object.values(profile?.records ?? {})).toEqual([102]);
+});
+
+test('гараж P1.2 получает базовые машины; прерывание и повтор не удваивают списание', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await save(page, drift);
+  const legacy = {
+    profileId: 'solo',
+    credits: initialCredits + drift.delta,
+    ownedVehicles: ['mx5', '350z'],
+    records: { 'bay-circuit:mx5:stock': 120 },
+  };
+  await page.evaluate(
+    (profile) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('afterlight-solo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('profiles', 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+          tx.objectStore('profiles').put(profile, 'solo');
+          db.close();
+        };
+      }),
+    legacy
+  );
+  const normalized = {
+    ...legacy,
+    garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+  };
+  expect(await load(page)).toEqual(normalized);
+  const upgrade = {
+    eventId: 'upgrade',
+    kind: 'upgrade',
+    vehicleId: '350z',
+    category: 'engine',
+    level: 1,
+  } as const;
+  expect(await garage(page, { ...upgrade, eventId: drift.eventId })).toBe(
+    'conflict'
+  );
+  await abortNextReceipt(page);
+  expect(await garage(page, upgrade)).toBe('unavailable');
+  expect(await load(page)).toEqual(normalized);
+  const first = await garage(page, upgrade);
+  expect(first).toMatchObject({ receipt: { delta: -1500 } });
+  expect(await save(page, { ...drift, eventId: upgrade.eventId })).toBe(
+    'conflict'
+  );
+  const damage = {
+    eventId: 'evacuate',
+    vehicleId: '350z',
+    kind: 'damage',
+    damage: 100,
+  } as const;
+  const evacuated = await garage(page, damage);
+  expect(evacuated).toMatchObject({
+    receipt: { evacuated: true, delta: -800 },
+  });
+  await page.reload();
+  expect(await garage(page, damage)).toEqual(evacuated);
+  expect(await garage(page, upgrade)).toMatchObject({
+    profile: {
+      credits: legacy.credits - 2300,
+      garage: {
+        mx5: stockVehicle(),
+        '350z': { hp: 100, levels: { engine: 1 } },
+      },
+      records: legacy.records,
+    },
+    receipt: { balance: legacy.credits - 1500 },
+  });
+  expect(await save(page, drift)).toMatchObject({
+    receipt: { balance: legacy.credits },
+  });
 });
 
 test('отказ после старта сохраняет DNF и возвращает к арке', async ({

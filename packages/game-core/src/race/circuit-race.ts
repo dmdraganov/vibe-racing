@@ -2,6 +2,7 @@ import type { RaceSettings, RoadPose } from '@game/content';
 import type { Circuit, RaceGate } from '../tracks/circuit.ts';
 
 interface Point {
+  hp?: number;
   x: number;
   y?: number;
   z: number;
@@ -133,6 +134,10 @@ export function createCircuitRace(
       if (phase !== 'racing') return;
 
       ticks++;
+      if (current.hp === 0) {
+        end('dnf', ticks / tickRate);
+        return;
+      }
       const crossings = gates
         .map((gate) => crossing(gate, previous, current))
         .filter((hit) => hit !== undefined)

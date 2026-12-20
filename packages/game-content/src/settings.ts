@@ -3,6 +3,23 @@ import type { RaceSettings } from './types/track.ts';
 import { mx5 } from './vehicles/mx5.ts';
 import { bayCircuit } from './tracks/bay-circuit.ts';
 
+interface UpgradePrices {
+  prices: readonly [number, number, number];
+}
+
+interface Upgrades {
+  engine: UpgradePrices & { acceleration: number };
+  turbo: UpgradePrices & { acceleration: number; topSpeed: number };
+  gear: UpgradePrices & { topSpeed: number };
+  brake: UpgradePrices & { braking: number };
+  suspension: UpgradePrices & { lateralDamping: number; steeringRate: number };
+  tire: UpgradePrices & { grip: number };
+  nitro: UpgradePrices & { capacity: number };
+}
+
+export type Upgrade = keyof Upgrades;
+export type Levels = Record<Upgrade, number>;
+
 export interface EconomySettings {
   initialCredits: number;
   initialVehicle: string;
@@ -10,6 +27,10 @@ export interface EconomySettings {
   timeTrial: number;
   prizes: readonly number[];
   nightMultiplier: number;
+  upgrades: Upgrades;
+  repairPerHp: number;
+  repairSpeedKmh: number;
+  evacuationCost: number;
 }
 
 export interface PhysicsSettings {
@@ -37,7 +58,7 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 9,
+  contentVersion: 11,
   economy: {
     initialCredits: 3000,
     initialVehicle: mx5.id,
@@ -45,6 +66,22 @@ export const settings = {
     timeTrial: 1400,
     prizes: [2000, 1400, 900, 600],
     nightMultiplier: 1.25,
+    repairPerHp: 8,
+    repairSpeedKmh: 5,
+    evacuationCost: 800,
+    upgrades: {
+      engine: { prices: [1500, 3000, 5000], acceleration: 0.06 },
+      turbo: { prices: [1800, 3400, 5500], acceleration: 0.04, topSpeed: 0.02 },
+      gear: { prices: [1200, 2400, 4000], topSpeed: 0.03 },
+      brake: { prices: [900, 1800, 3000], braking: 0.07 },
+      suspension: {
+        prices: [1000, 2000, 3200],
+        lateralDamping: 0.05,
+        steeringRate: 0.03,
+      },
+      tire: { prices: [1100, 2200, 3500], grip: 0.05 },
+      nitro: { prices: [1300, 2600, 4200], capacity: 10 },
+    },
   } satisfies EconomySettings,
   maxPlayers: 4,
   physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,

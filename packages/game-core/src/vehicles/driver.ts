@@ -42,7 +42,8 @@ export function createDriver(
     velocity: Velocity,
     yaw: number,
     dt: number,
-    weatherGrip: number
+    weatherGrip: number,
+    damageFactor: number
   ) {
     const grip = Math.max(
       0.35,
@@ -74,6 +75,7 @@ export function createDriver(
       (direction < 0 && forward > stopped);
     const braking = shifting || (input.throttle && input.brake);
     const nitroActive =
+      damageFactor > 0 &&
       input.nitro &&
       direction === 1 &&
       forward > nitroConfig.minimumSpeed &&
@@ -95,14 +97,18 @@ export function createDriver(
     const limit =
       direction < 0
         ? profile.reverseSpeed
-        : profile.topSpeed * (nitroActive ? nitroConfig.speedMultiplier : 1);
-    const acceleration = braking
-      ? 0
-      : direction *
-        profile.acceleration *
-        Math.max(0, 1 - Math.abs(forward) / limit) *
-        Math.min(1, grip) *
-        (nitroActive ? nitroConfig.accelerationMultiplier : 1);
+        : profile.topSpeed *
+          damageFactor *
+          (nitroActive ? nitroConfig.speedMultiplier : 1);
+    const acceleration =
+      braking || damageFactor === 0
+        ? 0
+        : direction *
+          profile.acceleration *
+          damageFactor *
+          Math.max(0, 1 - Math.abs(forward) / limit) *
+          Math.min(1, grip) *
+          (nitroActive ? nitroConfig.accelerationMultiplier : 1);
     const drag = Math.abs(forward) > 0.01 ? 0.12 + 0.0008 * forward ** 2 : 0;
     const brake =
       grip * profile.braking * (Number(braking) + (input.handbrake ? 0.25 : 0));

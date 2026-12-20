@@ -25,6 +25,7 @@ test('звуки машины и гонки различимы в выходно
       z: 0,
       yaw: 0,
       speed: 18,
+      hp: 100,
       velocityX: 0,
       velocityZ: 18,
       nitro: 100,
@@ -127,6 +128,7 @@ if (process.env.E2E_AUDIO_SAMPLE === '1')
             z: 0,
             yaw: 0,
             speed,
+            hp: 100,
             velocityX:
               t >= 11 && t < 13 ? 9 * Math.sin(((t - 11) * Math.PI) / 2) : 0,
             velocityZ: speed,

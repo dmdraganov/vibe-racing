@@ -115,6 +115,14 @@ test('полигоны имеют замкнутую ось дороги, пок
 });
 
 test('указанные модели существуют в public/assets', () => {
+  for (const { serviceModels } of Object.values(content.worlds)) {
+    expect(serviceModels).toHaveLength(3);
+    for (const [level, model] of serviceModels.entries()) {
+      expect(model.endsWith(`-lod${level}.glb`)).toBe(true);
+      const file = new URL(`../../apps/client/public${model}`, import.meta.url);
+      expect(statSync(file).size, model).toBeGreaterThan(0);
+    }
+  }
   const entries: (VehicleConfig | TestVehicleConfig | TrackConfig)[] = [
     ...Object.values(content.vehicles),
     ...Object.values(content.testVehicles),

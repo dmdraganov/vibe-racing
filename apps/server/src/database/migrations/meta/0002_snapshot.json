@@ -1,0 +1,323 @@
+{
+  "id": "8c1526ad-33f1-4c89-9ea7-111122c11616",
+  "prevId": "a0d0d8d7-6dbc-4d61-acfe-92d13b299077",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.afterlight_profiles": {
+      "name": "afterlight_profiles",
+      "schema": "",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credits": {
+          "name": "credits",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "afterlight_profiles_token_hash_unique": {
+          "name": "afterlight_profiles_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "credits_safe": {
+          "name": "credits_safe",
+          "value": "\"afterlight_profiles\".\"credits\" between 0 and 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.afterlight_event_receipts": {
+      "name": "afterlight_event_receipts",
+      "schema": "",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receipt": {
+          "name": "receipt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "afterlight_event_receipts_profile_id_afterlight_profiles_profile_id_fk": {
+          "name": "afterlight_event_receipts_profile_id_afterlight_profiles_profile_id_fk",
+          "tableFrom": "afterlight_event_receipts",
+          "tableTo": "afterlight_profiles",
+          "columnsFrom": [
+            "profile_id"
+          ],
+          "columnsTo": [
+            "profile_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "afterlight_event_receipts_profile_id_event_id_pk": {
+          "name": "afterlight_event_receipts_profile_id_event_id_pk",
+          "columns": [
+            "profile_id",
+            "event_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.afterlight_records": {
+      "name": "afterlight_records",
+      "schema": "",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route_id": {
+          "name": "route_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vehicle_id": {
+          "name": "vehicle_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "setup": {
+          "name": "setup",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "afterlight_records_profile_id_afterlight_profiles_profile_id_fk": {
+          "name": "afterlight_records_profile_id_afterlight_profiles_profile_id_fk",
+          "tableFrom": "afterlight_records",
+          "tableTo": "afterlight_profiles",
+          "columnsFrom": [
+            "profile_id"
+          ],
+          "columnsTo": [
+            "profile_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "afterlight_records_profile_id_route_id_vehicle_id_setup_pk": {
+          "name": "afterlight_records_profile_id_route_id_vehicle_id_setup_pk",
+          "columns": [
+            "profile_id",
+            "route_id",
+            "vehicle_id",
+            "setup"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "record_time_valid": {
+          "name": "record_time_valid",
+          "value": "\"afterlight_records\".\"seconds\" > 0 and \"afterlight_records\".\"seconds\" < 'Infinity'::float8"
+        },
+        "record_key_valid": {
+          "name": "record_key_valid",
+          "value": "\"afterlight_records\".\"route_id\" <> '' and \"afterlight_records\".\"vehicle_id\" <> '' and \"afterlight_records\".\"setup\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.afterlight_player_vehicles": {
+      "name": "afterlight_player_vehicles",
+      "schema": "",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vehicle_id": {
+          "name": "vehicle_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hp": {
+          "name": "hp",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 100
+        },
+        "engine": {
+          "name": "engine",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turbo": {
+          "name": "turbo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "gear": {
+          "name": "gear",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "brake": {
+          "name": "brake",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "suspension": {
+          "name": "suspension",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tire": {
+          "name": "tire",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "nitro": {
+          "name": "nitro",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "afterlight_player_vehicles_profile_id_afterlight_profiles_profile_id_fk": {
+          "name": "afterlight_player_vehicles_profile_id_afterlight_profiles_profile_id_fk",
+          "tableFrom": "afterlight_player_vehicles",
+          "tableTo": "afterlight_profiles",
+          "columnsFrom": [
+            "profile_id"
+          ],
+          "columnsTo": [
+            "profile_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "afterlight_player_vehicles_profile_id_vehicle_id_pk": {
+          "name": "afterlight_player_vehicles_profile_id_vehicle_id_pk",
+          "columns": [
+            "profile_id",
+            "vehicle_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "afterlight_player_vehicles_profile_id_position_unique": {
+          "name": "afterlight_player_vehicles_profile_id_position_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "profile_id",
+            "position"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "vehicle_id_valid": {
+          "name": "vehicle_id_valid",
+          "value": "\"afterlight_player_vehicles\".\"vehicle_id\" ~ '^[a-z0-9][a-z0-9-]*$'"
+        },
+        "vehicle_hp_valid": {
+          "name": "vehicle_hp_valid",
+          "value": "\"afterlight_player_vehicles\".\"hp\" between 1 and 100"
+        },
+        "vehicle_levels_valid": {
+          "name": "vehicle_levels_valid",
+          "value": "\"afterlight_player_vehicles\".\"engine\" between 0 and 3 and \"afterlight_player_vehicles\".\"turbo\" between 0 and 3\n          and \"afterlight_player_vehicles\".\"gear\" between 0 and 3 and \"afterlight_player_vehicles\".\"brake\" between 0 and 3\n          and \"afterlight_player_vehicles\".\"suspension\" between 0 and 3 and \"afterlight_player_vehicles\".\"tire\" between 0 and 3\n          and \"afterlight_player_vehicles\".\"nitro\" between 0 and 3"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

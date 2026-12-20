@@ -57,6 +57,9 @@ export interface RoadWorldConfig {
   name: string;
   halfSize: number;
   circuit: { id: string; distance: number; district: DistrictId }[];
+  // Metres from the section's first node to the driveway midpoint; +1 is right.
+  services: { section: string; distance: number; side: 1 | -1 }[];
+  serviceModels: readonly `/assets/tracks/${string}.glb`[];
   // Links join straight sections of the circuit or earlier links at right angles.
   links: {
     id: string;

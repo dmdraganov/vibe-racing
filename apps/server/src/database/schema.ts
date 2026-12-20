@@ -1,4 +1,4 @@
-import type { EventReceipt } from '@game/core';
+import type { EventReceipt, GarageReceipt } from '@game/core';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -32,15 +32,31 @@ export const vehicles = pgTable(
       .references(() => profiles.id),
     vehicleId: text('vehicle_id').notNull(),
     position: integer('position').notNull(),
+    hp: integer('hp').notNull().default(100),
+    engine: integer('engine').notNull().default(0),
+    turbo: integer('turbo').notNull().default(0),
+    gear: integer('gear').notNull().default(0),
+    brake: integer('brake').notNull().default(0),
+    suspension: integer('suspension').notNull().default(0),
+    tire: integer('tire').notNull().default(0),
+    nitro: integer('nitro').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.profileId, table.vehicleId] }),
     unique().on(table.profileId, table.position),
     check('vehicle_id_valid', sql`${table.vehicleId} ~ '^[a-z0-9][a-z0-9-]*$'`),
+    check('vehicle_hp_valid', sql`${table.hp} between 1 and 100`),
+    check(
+      'vehicle_levels_valid',
+      sql`${table.engine} between 0 and 3 and ${table.turbo} between 0 and 3
+          and ${table.gear} between 0 and 3 and ${table.brake} between 0 and 3
+          and ${table.suspension} between 0 and 3 and ${table.tire} between 0 and 3
+          and ${table.nitro} between 0 and 3`
+    ),
   ]
 );
 
-// Before purchases are enabled a driver can set a record in any playable car.
+// Legacy records may reference vehicles outside the garage.
 export const records = pgTable(
   'afterlight_records',
   {
@@ -74,7 +90,7 @@ export const receipts = pgTable(
       .notNull()
       .references(() => profiles.id),
     eventId: text('event_id').notNull(),
-    receipt: jsonb('receipt').$type<EventReceipt>().notNull(),
+    receipt: jsonb('receipt').$type<EventReceipt | GarageReceipt>().notNull(),
   },
   (table) => [primaryKey({ columns: [table.profileId, table.eventId] })]
 );

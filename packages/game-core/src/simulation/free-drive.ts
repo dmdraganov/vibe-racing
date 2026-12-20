@@ -24,6 +24,7 @@ export interface DriveState {
   z: number;
   yaw: number;
   speed: number;
+  hp: number;
   nitro: number;
   nitroActive: boolean;
 }
@@ -31,6 +32,14 @@ export interface DriveState {
 export interface DriveSnapshot extends DriveState, DriverState {
   velocityX: number;
   velocityZ: number;
+  damageCooldowns?: { barrier: number; ticks: number }[];
+}
+
+function damageFactor(hp: number) {
+  if (hp >= 80) return 1;
+  if (hp >= 50) return 0.95;
+  if (hp >= 20) return 0.85;
+  return hp > 0 ? 0.7 : 0;
 }
 
 interface Point3 {
@@ -52,7 +61,8 @@ export async function createFreeDrive(
   area: DrivingAreaConfig,
   vehicle: VehicleHandling,
   nitro: NitroConfig,
-  surfaceGrip: number
+  surfaceGrip: number,
+  initialHp = 100
 ) {
   const world = await createWorld(physics);
   const driver = createDriver(vehicle, nitro, surfaceGrip);
@@ -61,6 +71,16 @@ export async function createFreeDrive(
   let yaw = area.spawn.rotation;
   let nitroActive = false;
   let impactSpeed = 0;
+  let hp = 100;
+  const barrierIds = new Map<number, number>();
+  const cooldowns = new Map<number, number>();
+  const cooldownTicks = Math.ceil(0.5 * physics.tickRate);
+
+  function setHp(value: number) {
+    hp = Math.max(0, Math.min(100, Math.round(value)));
+    if (hp === 0) nitroActive = false;
+  }
+  setHp(initialHp);
 
   for (const {
     position: [x, y, z],
@@ -68,12 +88,13 @@ export async function createFreeDrive(
     rotation = 0,
     pitch = 0,
   } of area.barriers) {
-    world.createCollider(
+    const barrier = world.createCollider(
       RAPIER.ColliderDesc.cuboid(hx, hy, hz)
         .setTranslation(x, y, z)
         .setRotation(roadRotation(rotation, pitch))
         .setFriction(0.35)
     );
+    barrierIds.set(barrier.handle, barrierIds.size);
   }
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
@@ -83,15 +104,46 @@ export async function createFreeDrive(
       .setCcdEnabled(true)
       .setCanSleep(false)
   );
-  world.createCollider(
+  const car = world.createCollider(
     RAPIER.ColliderDesc.cuboid(vehicle.width / 2, 0.45, vehicle.length / 2)
       .setMass(vehicle.mass)
       .setFriction(0.35),
     body
   );
 
+  function resolveImpacts(velocity: { x: number; z: number }) {
+    impactSpeed = 0;
+    for (const [id, ticks] of cooldowns) {
+      if (ticks <= 1) cooldowns.delete(id);
+      else cooldowns.set(id, ticks - 1);
+    }
+    world.contactPairsWith(car, (other) => {
+      const id = barrierIds.get(other.handle);
+      if (id === undefined) return;
+      let speed = 0;
+      world.contactPair(car, other, (manifold, flipped) => {
+        for (let i = 0; i < manifold.numContacts(); i++) {
+          if (manifold.contactImpulse(i) <= 0) continue;
+          // Static barriers: orient the normal from the car toward the barrier.
+          const normal = manifold.normal();
+          const projection = velocity.x * normal.x + velocity.z * normal.z;
+          speed = Math.max(speed, flipped ? -projection : projection);
+          break;
+        }
+      });
+      impactSpeed = Math.max(impactSpeed, speed);
+      if (cooldowns.has(id) || hp === 0) return;
+      const damage = Math.min(35, Math.round(Math.max(0, speed - 4) * 1.5));
+      if (damage > 0) {
+        setHp(hp - damage);
+        cooldowns.set(id, cooldownTicks);
+      }
+    });
+  }
+
   function place(pose: RoadPose) {
     impactSpeed = 0;
+    cooldowns.clear();
     const [x, y, z] = pose.position;
     yaw = pose.rotation;
     body.setTranslation({ x, y: y + 0.5, z }, true);
@@ -110,6 +162,7 @@ export async function createFreeDrive(
       z,
       yaw,
       speed: Math.hypot(velocity.x, velocity.z),
+      hp,
       nitro: driver.nitro,
       nitroActive,
     };
@@ -120,6 +173,7 @@ export async function createFreeDrive(
   world.step();
   return {
     getState,
+    setHp,
     get impactSpeed() {
       return impactSpeed;
     },
@@ -130,12 +184,22 @@ export async function createFreeDrive(
         ...driver.snapshot(),
         velocityX: x,
         velocityZ: z,
+        ...(cooldowns.size && {
+          damageCooldowns: Array.from(cooldowns, ([barrier, ticks]) => ({
+            barrier,
+            ticks,
+          })),
+        }),
       };
     },
-    restore(state: DriveSnapshot) {
+    restore(state: DriveSnapshot, contacts = state.damageCooldowns) {
       impactSpeed = 0;
       yaw = state.yaw;
       nitroActive = state.nitroActive;
+      setHp(state.hp);
+      cooldowns.clear();
+      for (const { barrier, ticks } of contacts ?? [])
+        cooldowns.set(barrier, ticks);
       driver.restore(state);
       body.setTranslation({ x: state.x, y: state.y + 0.5, z: state.z }, true);
       body.setRotation(roadRotation(yaw), true);
@@ -148,17 +212,20 @@ export async function createFreeDrive(
       return getState();
     },
     step(input: DrivingInput, weatherGrip = 1) {
-      const next = driver.step(input, body.linvel(), yaw, dt, weatherGrip);
+      const next = driver.step(
+        input,
+        body.linvel(),
+        yaw,
+        dt,
+        weatherGrip,
+        damageFactor(hp)
+      );
       yaw = next.yaw;
       nitroActive = next.nitroActive;
       body.setRotation(roadRotation(yaw), true);
       body.setLinvel({ ...next.velocity, y: 0 }, true);
       world.step();
-      const actual = body.linvel();
-      impactSpeed = Math.hypot(
-        actual.x - next.velocity.x,
-        actual.z - next.velocity.z
-      );
+      resolveImpacts(next.velocity);
       const { x, y, z } = body.translation();
       const height = roadHeight(x, y - 0.5, z) + 0.5;
       if (height !== y) body.setTranslation({ x, y: height, z }, true);

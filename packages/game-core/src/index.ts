@@ -1,5 +1,15 @@
 export { createWorld } from './physics/world.ts';
 export {
+  settleGarage,
+  setupKey,
+  stockVehicle,
+  tuneVehicle,
+  type GarageCommand,
+  type GarageReceipt,
+  type GarageSettlement,
+  type VehicleState,
+} from './garage.ts';
+export {
   createProfile,
   isNightHour,
   raceOutcome,
@@ -36,3 +46,4 @@ export {
   type FreeDrive,
 } from './simulation/free-drive.ts';
 export { type DrivingInput, idleDrivingInput } from './vehicles/driver.ts';
+export { nearestRepair, canRepair, repairLocation } from './tracks/repair.ts';

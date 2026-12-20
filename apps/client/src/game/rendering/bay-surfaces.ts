@@ -29,6 +29,23 @@ export function surface(
   return map;
 }
 
+export function serviceConcrete(scene: Scene) {
+  return surface(scene, 'brushed concrete', 512, 512, (ctx) => {
+    const random = noise(32);
+    const data = ctx.createImageData(512, 512);
+    for (let i = 0; i < data.data.length; i += 4) {
+      const shade = 182 + (random() + random() - 1) * 55;
+      data.data[i] = shade;
+      data.data[i + 1] = shade;
+      data.data[i + 2] = shade + 7;
+      data.data[i + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+    ctx.fillStyle = '#171a2940';
+    for (let i = 1; i < 6; i++) ctx.fillRect(0, (i * 512) / 6, 512, 1);
+  });
+}
+
 export function roadSurface(scene: Scene) {
   const map = surface(scene, 'bitumen', 1024, 1024, (ctx) => {
     const random = noise(74);

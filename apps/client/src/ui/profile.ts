@@ -1,5 +1,10 @@
 import { defaultVehicleId, settings } from '@game/content';
-import { recordKey, type PlayerProfile, type Settlement } from '@game/core';
+import {
+  recordKey,
+  setupKey,
+  type PlayerProfile,
+  type Settlement,
+} from '@game/core';
 import type { ProfileMessage } from '@game/protocol';
 import { loadLocalProfile } from '../profiles/local.ts';
 import { formatTime } from './hud/race-hud.ts';
@@ -9,6 +14,7 @@ type ProfileView =
       status: 'ready';
       profile: Pick<PlayerProfile, 'credits' | 'records'>;
       vehicleId: string;
+      setup?: string;
     }
   | { status: 'loading' | 'unavailable' | 'offline' };
 
@@ -62,7 +68,9 @@ function renderProfile(
   const status = element(`${id}-status`);
   const ready = view.status === 'ready';
   const record = ready
-    ? view.profile.records[recordKey(view.vehicleId, settings.economy.routeId)]
+    ? view.profile.records[
+        recordKey(view.vehicleId, settings.economy.routeId, view.setup)
+      ]
     : undefined;
 
   writeText(
@@ -83,10 +91,12 @@ function renderProfile(
 
 function renderLocalProfile(): void {
   if (localProfile) {
+    const state = localProfile.garage[localVehicleId];
     renderProfile('local-profile', {
       status: 'ready',
       profile: localProfile,
       vehicleId: localVehicleId,
+      setup: state ? setupKey(state.levels) : 'stock',
     });
   } else {
     renderProfile('local-profile', {
@@ -113,7 +123,7 @@ function renderReward(
   writeText(
     element(`${id}-status`),
     saved && view.nightBonus > 0
-      ? `Сохранено · включая ночной бонус ${deltaCredits.format(view.nightBonus)} кр.`
+      ? `Сохранено с ночным бонусом ${deltaCredits.format(view.nightBonus)} кр.`
       : rewardStatus[view.status]
   );
   element(`${id}-record`).hidden = !(saved && view.newRecord);
@@ -154,15 +164,23 @@ export function showSoloReward(value: Settlement | SaveIssue): void {
 }
 
 export function showNetworkProfile(
-  value: ProfileMessage,
+  value:
+    | ProfileMessage
+    | ({ status: 'garage' } & Pick<PlayerProfile, 'records' | 'credits'>),
   vehicleId: string,
-  temporary: boolean
+  temporary: boolean,
+  setup = 'stock'
 ): void {
-  if (value.status === 'ready' || value.status === 'saved') {
+  if (
+    value.status === 'ready' ||
+    value.status === 'saved' ||
+    value.status === 'garage'
+  ) {
     renderProfile('network-profile', {
       status: 'ready',
       profile: value,
       vehicleId,
+      setup,
     });
     if (temporary) {
       const status = element('network-profile-status');

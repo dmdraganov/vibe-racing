@@ -1,0 +1,42 @@
+# From this directory: cat service.sculta service-mid.sculta service-near.sculta \
+#   | ../../../../node_modules/.bin/sculta eval --strict --scene --out service-lod0.glb
+# Omit near for LOD1, omit mid and near for LOD2. Original geometry, metres.
+# Sculta (x,y,z) -> glTF (x,z,-y) -> Babylon LH (-x,z,-y). Keep loader root.
+def paint(p) = p | mat("accent",color=(0.94,0.31,0.12),roughness=0.36,metallic=0.18)
+def graphite(p) = p | mat("graphite",color=(0.14,0.18,0.23),roughness=0.48,metallic=0.3)
+def metal(p) = p | mat("slate",color=(0.37,0.44,0.5),roughness=0.39,metallic=0.32)
+def warm(p) = p | mat("warm",color=(1,0.87,0.65),emissive=(1,0.72,0.37))
+def sand(p) = p | mat("concrete",color=(0.75,0.71,0.63),roughness=0.85)
+
+# Paired bays under one cantilever. Clear opening extends down to road level.
+bay = 4.5
+_open = box(7,9.4,4.4,at=(bay,0.1,2))
+_closed = box(7,1,4.4,at=(-bay,4,2))
+shell_main = sand(box(17.8,9.12,4,at=(0,-0.36,2)) | cut(_open) | cut(_closed))
+shutter = metal(box(7,0.15,4,at=(-bay,3.575,2)))
+canopy = paint(box(18,10,0.27,at=(0,0,4.135)))
+fascia = graphite(box(17.92,9.86,1.59,at=(0,-0.06,5.065)))
+cap = metal(box(18,10,0.14,at=(0,0,5.93)))
+portal = paint(box(0.35,0.74,4,at=[(x,4.57,2) for x in [0.825,8.175]]))
+workbench = paint(box(5.6,0.8,1,at=(bay,-4.2,0.5)))
+worklight = warm(box(5.6,0.1,0.21,at=(bay,-4.55,2.38)))
+windows = graphite(box(6.6,0.05,0.62,at=(-bay,3.675,2.5)))
+
+# Custom condensed block lettering. Draw in local XY, face +Y after rotation.
+def glyph(points) = extrude2d(points,0,0.1)
+_a = glyph([(0,0),(0.17,0),(0.17,0.36),(0.51,0.36),(0.51,0),(0.68,0),(0.68,0.89),(0.57,1),(0.11,1),(0,0.89)]) | cut(box(0.34,0.3,0.3,at=(0.34,0.68,0.05)))
+_u = glyph([(0,1),(0,0.12),(0.12,0),(0.56,0),(0.68,0.12),(0.68,1),(0.51,1),(0.51,0.17),(0.17,0.17),(0.17,1)])
+_t = glyph([(0,1),(0,0.83),(0.255,0.83),(0.255,0),(0.425,0),(0.425,0.83),(0.68,0.83),(0.68,1)])
+_o = box(0.68,1,0.1,at=(0.34,0.5,0.05)) | bevel(vertical,0.11) | cut(box(0.34,0.66,0.3,at=(0.34,0.5,0.05)))
+_s = glyph([(0.68,1),(0.1,1),(0,0.9),(0,0.5),(0.1,0.41),(0.51,0.41),(0.51,0.17),(0,0.17),(0,0),(0.58,0),(0.68,0.1),(0.68,0.49),(0.58,0.58),(0.17,0.58),(0.17,0.83),(0.68,0.83)])
+_e = glyph([(0,0),(0.65,0),(0.65,0.17),(0.17,0.17),(0.17,0.42),(0.54,0.42),(0.54,0.58),(0.17,0.58),(0.17,0.83),(0.65,0.83),(0.65,1),(0,1)])
+_r = glyph([(0,0),(0.17,0),(0.17,0.38),(0.3,0.38),(0.49,0),(0.69,0),(0.49,0.38),(0.57,0.38),(0.68,0.49),(0.68,0.89),(0.57,1),(0,1)]) | cut(box(0.34,0.28,0.3,at=(0.34,0.69,0.05)))
+_v = glyph([(0,1),(0.22,0),(0.46,0),(0.68,1),(0.5,1),(0.34,0.22),(0.18,1)])
+_i = box(0.18,1,0.1,at=(0.09,0.5,0.05))
+_c = glyph([(0.66,1),(0.1,1),(0,0.9),(0,0.1),(0.1,0),(0.66,0),(0.66,0.17),(0.17,0.17),(0.17,0.83),(0.66,0.83)])
+def shift(p,x) = p | move(x,0,0)
+_auto = union([_a,shift(_u,0.85),shift(_t,1.7),shift(_o,2.55)])
+_service = union([_s,shift(_e,0.85),shift(_r,1.67),shift(_v,2.53),shift(_i,3.38),shift(_c,3.73),shift(_e,4.56)])
+lettering = warm(union([_auto,shift(_service,3.88)]) | scale(1.19,1,1) | rot(90,0,180) | move(5.41,4.87,4.56))
+def slash(x) = box(0.31,0.1,0.95) | rot(0,-23,0) | move(x,4.92,5.06)
+stripes = paint(union([slash(x) for x in [-7.55,-6.98,-6.41,6.41,6.98,7.55]]))

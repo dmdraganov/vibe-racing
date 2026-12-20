@@ -11,7 +11,7 @@
         <h1>AFTERLIGHT <span>STREET RACING</span></h1>
         <div class="menu-garage">
           <button id="choose-car" type="button" aria-haspopup="dialog">
-            <strong id="selected-car"></strong> Сменить машину
+            <strong id="selected-car"></strong> Гараж
           </button>
           <section
             id="local-profile"
@@ -20,7 +20,7 @@
             data-status="loading"
           >
             <h2 id="local-profile-title" class="profile-caption">
-              Соло · Bay Circuit
+              Соло на Bay Circuit
             </h2>
             <div aria-live="polite" aria-atomic="true">
               <dl id="local-profile-metrics" class="profile-metrics" hidden>
@@ -75,22 +75,37 @@
       </section>
       <dialog id="garage" aria-labelledby="garage-title">
         <form method="dialog">
-          <h2 id="garage-title">Выбор машины</h2>
-          <div class="garage-showroom">
-            <div id="garage-options" role="group" aria-label="Автопарк"></div>
-            <div class="garage-stage">
-              <canvas aria-label="Предпросмотр автомобиля"></canvas>
-              <span id="preview-message"></span>
+          <header>
+            <h2 id="garage-title">Гараж</h2>
+            <strong id="garage-balance"></strong>
+          </header>
+          <fieldset>
+            <div id="garage-tabs" role="group" aria-label="Раздел гаража">
+              <button type="button" value="owned">Мои машины</button>
+              <button type="button" value="shop">Автосалон</button>
+              <button type="button" value="tuning">Тюнинг</button>
             </div>
-          </div>
-          <div aria-live="polite">
-            <p id="garage-description"></p>
-            <dl id="garage-specs"></dl>
-          </div>
-          <footer>
-            <button value="cancel">Отмена</button>
-            <button value="select" class="primary">Выбрать</button>
-          </footer>
+            <div class="garage-showroom">
+              <div id="garage-options" role="group" aria-label="Автопарк"></div>
+              <div class="garage-stage">
+                <canvas aria-label="Предпросмотр автомобиля"></canvas>
+                <span id="preview-message"></span>
+              </div>
+            </div>
+            <div id="garage-upgrades" role="group" aria-label="Улучшения"></div>
+            <div aria-live="polite">
+              <strong id="garage-vehicle"></strong>
+              <p id="garage-description"></p>
+              <dl id="garage-specs"></dl>
+              <div id="garage-quote"></div>
+            </div>
+            <div id="garage-status" role="status"></div>
+            <footer>
+              <button value="cancel">Отмена</button>
+              <button type="button" id="garage-purchase" class="primary"></button>
+              <button value="select" class="primary">Выбрать</button>
+            </footer>
+          </fieldset>
         </form>
       </dialog>
       <section
@@ -107,7 +122,7 @@
         ></canvas>
         <header class="drive-header">
           <div class="location">
-            <span id="drive-car"></span> · <time id="world-clock"></time>
+            <span id="drive-car"></span> <time id="world-clock"></time>
           </div>
           <section
             class="race-hud"
@@ -145,7 +160,7 @@
             hidden
           >
             <h2 id="network-profile-title" class="profile-caption">
-              Онлайн · Bay Circuit
+              Онлайн на Bay Circuit
             </h2>
             <div aria-live="polite" aria-atomic="true">
               <dl id="network-profile-metrics" class="profile-metrics" hidden>
@@ -169,7 +184,7 @@
         </div>
         <div id="race-message" class="race-message" role="status" hidden></div>
         <button class="start-race" id="start-race" type="button" hidden>
-          Начать заезд <kbd>E</kbd>
+          <span id="drive-action">Начать заезд</span> <kbd>E</kbd>
         </button>
         <div class="drive-footer">
           <div class="radar">
@@ -209,6 +224,7 @@
               >Нитро <b id="nitro-percent">100%</b></label
             >
             <meter id="nitro" min="0" max="100" value="100"></meter>
+            <span class="health">HP <b id="drive-hp">100</b></span>
           </div>
           <dl id="drive-controls" class="controls">
             <div>
@@ -242,6 +258,7 @@
           <button class="primary" type="button" id="resume-drive" autofocus>
             Продолжить
           </button>
+          <button type="button" id="network-garage" hidden>Сетевой гараж</button>
           <button type="button" id="abandon-race" hidden>
             Отказаться от заезда
           </button>

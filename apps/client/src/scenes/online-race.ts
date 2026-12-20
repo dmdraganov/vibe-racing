@@ -10,6 +10,9 @@ import {
   buildRoadWorld,
   createFreeDrive,
   environmentAt,
+  setupKey,
+  tuneVehicle,
+  type PlayerProfile,
   type RaceState,
 } from '@game/core';
 import { drivingAudio } from '../game/audio/driving-audio.ts';
@@ -32,12 +35,13 @@ import {
   createRemoteInterpolation,
 } from '../network/prediction.ts';
 import { listenToProfile, type RaceConnection } from '../network/race.ts';
+import { connectGarage } from '../network/garage.ts';
 import {
   resetNetworkProfile,
   showNetworkProfile,
   showNetworkReward,
 } from '../ui/profile.ts';
-import { createRaceHud, formatTime } from '../ui/hud/race-hud.ts';
+import { createRaceHud, formatTime, repairPrompt } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
 import type {} from './drive-observer.ts';
 
@@ -53,7 +57,7 @@ export async function showOnlineRace(
 ) {
   const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
   const vehicle = playableVehicles[vehicleId];
-  const drive = await createFreeDrive(
+  let drive = await createFreeDrive(
     settings.physics,
     circuit.area,
     vehicle.physics,
@@ -81,10 +85,11 @@ export async function showOnlineRace(
       throw error;
     }
   })();
-  const { engine, scene, car } = render;
+  const { engine, scene } = render;
+  let car = render.car;
   const camera = createChaseCamera(
     scene,
-    drive.castBarrierRay,
+    (...args) => drive.castBarrierRay(...args),
     vehicle.physics.topSpeed
   );
   const prediction = createPrediction(drive, (packet) =>
@@ -103,6 +108,8 @@ export async function showOnlineRace(
   const results = screen.querySelector<HTMLDialogElement>('#online-results')!;
   const menu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
   const abandon = find('abandon-race');
+  const garageButton = find('network-garage');
+  const garageDialog = document.querySelector<HTMLDialogElement>('#garage')!;
   const nitro = screen.querySelector('meter')!;
   const events = new AbortController();
   const { signal } = events;
@@ -119,6 +126,7 @@ export async function showOnlineRace(
     string,
     {
       car: typeof car;
+      vehicleId: VehicleId;
       color: number;
       speed: number;
       tick: number;
@@ -141,10 +149,107 @@ export async function showOnlineRace(
   let reward: Exclude<ProfileMessage, { status: 'ready' }> | undefined;
   let outcome: 'finished' | 'dnf' | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let setup = 'stock';
+  let loading = false;
+  let firstGarage = true;
+  let persistent = false;
+  let temporaryToken = false;
+
+  function displayProfile(profile: PlayerProfile) {
+    if (persistent)
+      showNetworkProfile(
+        {
+          status: 'garage',
+          records: profile.records,
+          credits: profile.credits,
+        },
+        vehicleId,
+        temporaryToken,
+        setup
+      );
+  }
+
+  const garage = connectGarage(
+    room,
+    hud.notify,
+    (profile) => {
+      if (firstGarage && !profile.garage[vehicleId])
+        hud.notify('В сетевом гараже нет выбранной машины, выдана MX-5');
+      firstGarage = false;
+      displayProfile(profile);
+      syncVehicle();
+    },
+    signal
+  );
+
+  // The public car revision and the private garage snapshot may arrive in
+  // either order. Switch prediction only when both describe the same setup.
+  function syncVehicle() {
+    const player = local();
+    const profile = garage.profile;
+    if (!player || !profile || loading || !isVehicleId(player.vehicleId))
+      return;
+    const id: VehicleId = player.vehicleId;
+    const nextSetup = player.setup;
+    if (id === vehicleId && nextSetup === setup) return;
+    const state = profile.garage[id];
+    if (!state || setupKey(state.levels) !== nextSetup) return;
+    const model = playableVehicles[id];
+    const tuned = tuneVehicle(
+      model,
+      settings.nitro,
+      state.levels,
+      settings.economy
+    );
+    loading = true;
+    void createFreeDrive(
+      settings.physics,
+      circuit.area,
+      tuned.physics,
+      tuned.nitro,
+      content.surfaces[config.surface].grip,
+      state.hp
+    )
+      .then((next) => {
+        loading = false;
+        if (
+          !connected ||
+          local()?.vehicleId !== id ||
+          local()?.setup !== nextSetup
+        ) {
+          next.dispose();
+          if (connected) syncVehicle();
+          return;
+        }
+        if (vehicleId !== id) {
+          car.dispose();
+          car = render.createCar(localId, player.color, id);
+        }
+        vehicleId = id;
+        setup = nextSetup;
+        drive.dispose();
+        drive = next;
+        prediction.replaceDrive(next);
+        prediction.reconcile(player, room.state.tick, room.state.weather);
+        nitro.max = tuned.nitro.capacity;
+        camera.setTopSpeed(tuned.physics.topSpeed);
+        hud.setVehicle(model.name);
+        if (garage.profile) displayProfile(garage.profile);
+      })
+      .catch(() =>
+        exit('Не удалось загрузить машину. Войдите в комнату заново.')
+      );
+  }
 
   // Private receipts and the public standings can arrive in either order.
   const unsubscribeProfile = listenToProfile(room, (message, temporary) => {
-    showNetworkProfile(message, vehicleId, temporary);
+    temporaryToken = temporary;
+    if (message.status === 'ready') persistent = true;
+    if (message.status === 'saved' && garage.profile) {
+      garage.profile.credits = message.credits;
+      garage.profile.records = message.records;
+    }
+    showNetworkProfile(message, vehicleId, temporary, setup);
     if (message.status === 'ready') return;
     if (message.status !== 'offline' && message.raceId < shownRace) return;
     reward = message;
@@ -211,13 +316,26 @@ export async function showOnlineRace(
     const now = performance.now();
     const player = state.players.get(localId);
     if (!player) return;
+    syncVehicle();
+    garageButton.hidden = player.status !== 'free-drive' || !garage.profile;
+    if (player.status !== 'free-drive' && garageDialog.open)
+      garageDialog.close();
     prediction.reconcile(player, state.tick, state.weather);
     const names: string[] = [];
     for (const [id, other] of state.players) {
-      const host = id === state.hostId ? ' · хост' : '';
-      names.push(other.name + host + (id === localId ? ' · вы' : ''));
+      const roles = [];
+      if (id === state.hostId) roles.push('хост');
+      if (id === localId) roles.push('вы');
+      names.push(
+        roles.length ? `${other.name} (${roles.join(', ')})` : other.name
+      );
       if (id === localId || !isVehicleId(other.vehicleId)) continue;
       let rival = rivals.get(id);
+      if (rival && rival.vehicleId !== other.vehicleId) {
+        rival.car.dispose();
+        rival.tag.remove();
+        rival = undefined;
+      }
       if (!rival) {
         const tag = document.createElement('span');
         tag.textContent = other.name;
@@ -225,6 +343,7 @@ export async function showOnlineRace(
         labels.append(tag);
         rival = {
           tag,
+          vehicleId: other.vehicleId,
           car: render.createCar(id, other.color, other.vehicleId),
           color: other.color,
           speed: other.car.speed,
@@ -262,7 +381,13 @@ export async function showOnlineRace(
       );
     }
     if (player.status === 'results') showResults(state);
-    else outcome = player.status === 'waiting' ? 'finished' : undefined;
+    else
+      outcome =
+        player.status === 'waiting'
+          ? player.evacuated
+            ? 'dnf'
+            : 'finished'
+          : undefined;
     syncKeyboard();
   }
 
@@ -337,7 +462,13 @@ export async function showOnlineRace(
     map.draw(pose, markers);
     const state = displayState();
     const ready = room.state.canStart && localId === room.state.hostId;
-    hud.update(state, pose, ready && !menu.open, environment.hour);
+    hud.update(
+      state,
+      pose,
+      ready && !menu.open,
+      environment.hour,
+      stationPrompt()
+    );
     sound?.update(
       snapshot,
       keyboard.input.throttle,
@@ -354,7 +485,7 @@ export async function showOnlineRace(
     if (place.textContent !== rankText) place.textContent = rankText;
     let message = '';
     if (local()?.status === 'waiting') {
-      message = `Финиш · ожидание остальных ${Math.ceil(room.state.remainingSeconds)} с`;
+      message = `${local()?.evacuated ? 'Эвакуация (DNF)' : 'Финиш'}. Ждём остальных ${Math.ceil(room.state.remainingSeconds)} с`;
     } else if (state.phase === 'racing') {
       message = `До конца заезда ${Math.ceil(room.state.remainingSeconds)} с`;
     } else if (room.state.phase === 'free-drive' && !ready) {
@@ -419,6 +550,7 @@ export async function showOnlineRace(
     if (open && !menu.open) {
       const status = local()?.status;
       abandon.hidden = status !== 'countdown' && status !== 'racing';
+      garageButton.hidden = status !== 'free-drive' || !garage.profile;
       menu.showModal();
     } else if (!open && menu.open) {
       menu.close();
@@ -436,6 +568,8 @@ export async function showOnlineRace(
     room.onLeave.remove(lost);
     if (room.connection.isOpen) void room.leave();
     events.abort();
+    garageDialog.close();
+    garageButton.hidden = true;
     resize.disconnect();
     map.dispose();
     clearTimeout(copyTimer);
@@ -466,13 +600,19 @@ export async function showOnlineRace(
     exit('Связь с комнатой потеряна. Войдите заново по коду.');
   }
 
+  function stationPrompt() {
+    if (local()?.status === 'free-drive')
+      return repairPrompt(circuit, drive.getState(), garage.profile?.credits);
+  }
+
   function start() {
-    if (
-      !menu.open &&
-      !results.open &&
-      room.state.canStart &&
-      localId === room.state.hostId
-    ) {
+    if (menu.open || results.open || garageDialog.open) return;
+    const prompt = stationPrompt();
+    if (prompt) {
+      if (prompt.enabled) garage.repair(vehicleId);
+      return;
+    }
+    if (room.state.canStart && localId === room.state.hostId) {
       room.send(raceMessages.start);
     }
   }
@@ -539,6 +679,9 @@ export async function showOnlineRace(
     signal,
   });
   find('start-race').addEventListener('click', start, { signal });
+  garageButton.addEventListener('click', () => garage.open(vehicleId), {
+    signal,
+  });
   abandon.addEventListener(
     'click',
     () => {

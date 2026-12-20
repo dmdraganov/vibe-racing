@@ -62,6 +62,25 @@ export function radarPoint(dx: number, dz: number) {
   return minimapPoint(dx, dz, Math.max(range, Math.hypot(dx, dz)));
 }
 
+function drawRepair(layer: CanvasRenderingContext2D, point: Point) {
+  layer.save();
+  layer.translate(point.x, point.y);
+  layer.fillStyle = '#161a29';
+  layer.beginPath();
+  layer.arc(0, 0, 9, 0, Math.PI * 2);
+  layer.fill();
+  layer.strokeStyle = '#ffc078';
+  layer.lineWidth = 3;
+  layer.beginPath();
+  layer.moveTo(-5, 5);
+  layer.lineTo(1, -1);
+  layer.stroke();
+  layer.beginPath();
+  layer.arc(2, -2, 3, 0, 1.5 * Math.PI);
+  layer.stroke();
+  layer.restore();
+}
+
 function drawFlag(layer: CanvasRenderingContext2D, event: Point) {
   const flagLeft = Math.round(event.x) - 5;
   const flagTop = Math.round(event.y) - 9;
@@ -166,6 +185,20 @@ export function createMinimap(canvas: HTMLCanvasElement, world: RoadWorld) {
       }
       occupied.length = 0;
       occupied.push(center, event);
+      for (const { position: [sx, , sz] } of world.repairStations) {
+        const origin = radarPoint(sx - car.x, sz - car.z);
+        const marker = placeRivalDot(origin, occupied);
+        occupied.push(marker);
+        if (marker !== origin) {
+          context.beginPath();
+          context.moveTo(origin.x, origin.y);
+          context.lineTo(marker.x, marker.y);
+          context.strokeStyle = '#ffc078';
+          context.lineWidth = 1.5;
+          context.stroke();
+        }
+        drawRepair(context, marker);
+      }
       for (const rival of rivals) {
         const origin = radarPoint(rival.x - car.x, rival.z - car.z);
         const dot = placeRivalDot(origin, occupied);

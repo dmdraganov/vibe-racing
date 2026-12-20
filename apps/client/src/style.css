@@ -291,6 +291,11 @@ output {
   font: italic 800 clamp(1rem, 2.4vmin, 1.6rem)/1.2 var(--display);
 }
 
+#world-clock {
+  margin-inline-start: 0.65em;
+  color: #ffc078;
+}
+
 .location::before,
 .race-message::after,
 .free-drive dialog h2::after {
@@ -349,6 +354,17 @@ output {
   position: absolute;
   inset: 74% 0 auto;
   font-size: max(0.65rem, 0.065em);
+}
+
+.telemetry .health {
+  position: absolute;
+  inset: 90% 0 auto;
+  font-size: max(0.7rem, 0.07em);
+  text-shadow: var(--shadow);
+}
+
+#drive-hp.damaged {
+  color: #ffc078;
 }
 
 #nitro-percent {
@@ -502,6 +518,14 @@ output {
   font-size: clamp(1.25rem, 4vmin, 3rem);
 }
 
+.race-message.notice {
+  top: 40%;
+  max-width: 90%;
+  white-space: normal;
+  text-align: center;
+  font-size: clamp(1rem, 3vmin, 2rem);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .race-message,
   .penalty,
@@ -519,6 +543,8 @@ output {
 
 .start-race {
   top: 22%;
+  max-width: 90vw;
+  white-space: normal;
   background: #161a29db;
   border: 0;
   border-bottom: 4px solid;
@@ -526,6 +552,11 @@ output {
   border-radius: 0;
   font: italic 800 clamp(1.1rem, 2.8vmin, 2rem)/1 var(--display);
   transform: skewX(-7deg);
+}
+
+.start-race:disabled {
+  color: #ffc078;
+  cursor: default;
 }
 
 .start-race kbd {
@@ -662,22 +693,85 @@ dialog button {
 
 #garage {
   width: min(49rem, 86vw);
+  max-height: 88dvh;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
   border-top: 3px solid #ff866c;
   padding: clamp(0.75rem, 3vw, 1.5rem);
 }
 
 #garage h2 {
   font-style: italic;
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+#garage header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+#garage fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+#garage-tabs,
+#garage-upgrades {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+}
+
+#garage-upgrades {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  font-size: 0.85rem;
+}
+
+#garage-tabs button,
+#garage-upgrades button {
+  margin: 0;
+  padding: 0.5rem 0.25rem;
+}
+
+#garage button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#garage-balance,
+.garage-gain {
+  color: #76ffed;
+}
+
+#garage-description,
+#garage-specs {
+  margin: 0.45rem 0;
+}
+
+#garage-quote,
+#garage-status {
+  color: #ffc078;
+  margin-top: 0.4rem;
 }
 
 .garage-showroom {
   display: grid;
+  margin-bottom: 0.75rem;
+  min-height: clamp(10rem, 26vh, 15rem);
   grid-template-columns: minmax(13rem, 30%) 1fr;
   gap: 1.2rem;
 }
 
 #garage-options {
   display: grid;
+  align-content: start;
   gap: 0.45rem;
 }
 
@@ -690,7 +784,7 @@ dialog button {
   text-align: left;
 }
 
-#garage-options [aria-pressed='true'] {
+#garage [aria-pressed='true'] {
   color: #76ffed;
   border-color: currentColor;
   background: #203639;
@@ -747,12 +841,25 @@ dialog button {
 }
 
 #garage footer button {
-  width: min(48%, 11rem);
+  width: min(47%, 13rem);
+  padding-inline: 0.4rem;
 }
 
 @media (max-width: 610px) {
+  #garage {
+    font-size: 0.85rem;
+  }
+  #garage-upgrades {
+    grid-template-columns: 1fr 1fr;
+  }
+  #garage-options button {
+    padding: 0.45rem;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+  }
   .garage-showroom {
     grid-template-columns: 1fr;
+    gap: 0.5rem;
   }
   .garage-stage {
     grid-row: 1;

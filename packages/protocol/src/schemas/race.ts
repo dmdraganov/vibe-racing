@@ -7,6 +7,8 @@ export const CarState = schema(
     z: t.float32().default(0),
     yaw: t.float64().default(0),
     speed: t.float32().default(0),
+    hp: t.uint8().default(100),
+    cooldowns: t.string().default(''),
     velocityX: t.float32().default(0),
     velocityZ: t.float32().default(0),
     steering: t.float64().default(0),
@@ -21,6 +23,8 @@ export const RacePlayerState = schema(
   {
     name: t.string().default(''),
     vehicleId: t.string().default(''),
+    setup: t.string().default('stock'),
+    evacuated: t.boolean().default(false),
     color: t.uint8().default(0),
     car: t.ref(CarState).default(() => new CarState()),
     revision: t.uint32().default(0),

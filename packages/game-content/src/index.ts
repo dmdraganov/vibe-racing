@@ -9,7 +9,9 @@ export {
   settings,
   type EconomySettings,
   type EnvironmentSettings,
+  type Levels,
   type PhysicsSettings,
+  type Upgrade,
 } from './settings.ts';
 export type { RaceModeConfig } from './types/mode.ts';
 export type { SurfaceConfig } from './types/surface.ts';

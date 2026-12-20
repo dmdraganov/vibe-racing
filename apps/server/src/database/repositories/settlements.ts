@@ -1,8 +1,77 @@
-import { settleEvent, type EventOutcome } from '@game/core';
+import { playableVehicles, settings } from '@game/content';
+import {
+  settleEvent,
+  settleGarage,
+  type EventOutcome,
+  type GarageCommand,
+  type GarageReceipt,
+  type EventReceipt,
+} from '@game/core';
 import { and, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { profiles, receipts, records } from '../schema.ts';
-import { readProfile } from './profiles.ts';
+import { profiles, receipts, records, vehicles } from '../schema.ts';
+import { readProfile, vehicleRow } from './profiles.ts';
+
+async function readReceipt(
+  db: NodePgDatabase,
+  profileId: string,
+  eventId: string
+) {
+  const [previous] = await db
+    .select({ receipt: receipts.receipt })
+    .from(receipts)
+    .where(
+      and(eq(receipts.profileId, profileId), eq(receipts.eventId, eventId))
+    );
+  return previous?.receipt;
+}
+
+async function saveReceipt(
+  db: NodePgDatabase,
+  profileId: string,
+  eventId: string,
+  receipt: EventReceipt | GarageReceipt
+) {
+  if (receipt.delta !== 0) {
+    await db
+      .update(profiles)
+      .set({ credits: receipt.balance })
+      .where(eq(profiles.id, profileId));
+  }
+  await db.insert(receipts).values({ profileId, eventId, receipt });
+}
+
+export async function garage(
+  db: NodePgDatabase,
+  profileId: string,
+  command: GarageCommand
+) {
+  const profile = await readProfile(db, { profileId });
+  if (!profile) return 'unavailable' as const;
+  const { eventId, vehicleId } = command;
+  const previous = await readReceipt(db, profileId, eventId);
+  if (previous && 'outcome' in previous) return 'conflict' as const;
+  const result = settleGarage(
+    profile,
+    command,
+    previous,
+    playableVehicles,
+    settings.economy
+  );
+  if (typeof result === 'string' || previous) return result;
+
+  const position = result.profile.ownedVehicles.indexOf(vehicleId);
+  const row = vehicleRow(result.profile, vehicleId, position);
+  await db
+    .insert(vehicles)
+    .values(row)
+    .onConflictDoUpdate({
+      target: [vehicles.profileId, vehicles.vehicleId],
+      set: row,
+    });
+  await saveReceipt(db, profileId, eventId, result.receipt);
+  return result;
+}
 
 export async function settle(
   db: NodePgDatabase,
@@ -12,22 +81,12 @@ export async function settle(
   const profile = await readProfile(db, { profileId });
   if (!profile) return 'unavailable' as const;
   const { eventId } = outcome;
-  const [previous] = await db
-    .select({ receipt: receipts.receipt })
-    .from(receipts)
-    .where(
-      and(eq(receipts.profileId, profileId), eq(receipts.eventId, eventId))
-    );
-  const result = settleEvent(profile, outcome, previous?.receipt);
+  const previous = await readReceipt(db, profileId, eventId);
+  if (previous && 'command' in previous) return 'conflict' as const;
+  const result = settleEvent(profile, outcome, previous);
   if (result === 'conflict' || previous) return result;
 
   const { receipt } = result;
-  if (receipt.delta !== 0) {
-    await db
-      .update(profiles)
-      .set({ credits: result.profile.credits })
-      .where(eq(profiles.id, profileId));
-  }
   if (
     receipt.newRecord &&
     outcome.kind === 'race' &&
@@ -48,6 +107,6 @@ export async function settle(
         set: { seconds },
       });
   }
-  await db.insert(receipts).values({ profileId, eventId, receipt });
+  await saveReceipt(db, profileId, eventId, receipt);
   return result;
 }

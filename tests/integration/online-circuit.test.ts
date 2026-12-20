@@ -1,6 +1,11 @@
-import { content, isVehicleId, playableVehicles, settings } from '@game/content';
+import {
+  content,
+  isVehicleId,
+  playableVehicles,
+  settings,
+} from '@game/content';
 import { buildCircuit, createOnlineCircuit, type RaceGate } from '@game/core';
-import { isInputPacket, readRaceJoin } from '@game/protocol';
+import { isInputPacket, readGarageRequest, readRaceJoin } from '@game/protocol';
 import { expect, test } from 'vitest';
 
 const circuit = buildCircuit(content.circuits['bay-circuit']);
@@ -45,7 +50,9 @@ test('вход проверяет версию, имя и доступность
       vehicleId,
     });
   }
-  expect(join({ ...base, contentVersion: version - 1 })).toBe('content-version');
+  expect(join({ ...base, vehicleId: 'mx5', contentVersion: version - 1 })).toBe(
+    'content-version'
+  );
   expect(join({ ...base, name: ' ', vehicleId: 'mx5' })).toBe('player-name');
   expect(join(base)).toBe('vehicle-id');
   for (const vehicleId of [null, 1, {}, '', 'sport', ' mx5', '__proto__']) {
@@ -74,6 +81,66 @@ test('онлайн принимает только корректные паке
   }
   expect(isInputPacket({ ...packet, frames: [frame] })).toBe(false);
   expect(isInputPacket({ ...packet, frames: new Array(2) })).toBe(false);
+});
+
+test('запрос гаража не задаёт деньги, урон и характеристики', () => {
+  const command = {
+    eventId: 'request-1',
+    vehicleId: 'mx5',
+    kind: 'upgrade',
+    category: 'engine',
+    level: 1,
+  };
+  expect(
+    readGarageRequest({ ...command, credits: 9999, price: 0 }, isVehicleId)
+  ).toEqual(command);
+  for (const change of [
+    { kind: 'damage', damage: 25 },
+    { vehicleId: 'sport' },
+    { eventId: '' },
+    { category: '__proto__' },
+    { level: 0 },
+    { level: 1.5 },
+    { level: 4 },
+    { level: NaN },
+  ])
+    expect(
+      readGarageRequest({ ...command, ...change }, isVehicleId)
+    ).toBeNull();
+  expect(
+    readGarageRequest(
+      { ...command, kind: 'repair', hp: 99, speed: 0, position: [0, 0, 0] },
+      isVehicleId
+    )
+  ).toEqual({
+    kind: 'repair',
+    vehicleId: 'mx5',
+    eventId: 'request-1',
+  });
+});
+
+test('нулевой HP на шаге финиша исключает место и не прерывает гонку соперника', () => {
+  const race = setup();
+  for (let lap = 0; lap < circuit.laps; lap++) {
+    for (const gate of circuit.gates) {
+      const last = lap === circuit.laps - 1 && gate === circuit.gates.at(-1);
+      race.step((id) => {
+        const [before, after] = cross(gate);
+        if (last && id === 'b') return idle();
+        return [before, { ...after, hp: last ? 0 : 100 }];
+      });
+    }
+  }
+  expect(race.phase).toBe('racing');
+  expect(race.stateOf('a')).toMatchObject({
+    phase: 'results',
+    result: { status: 'dnf', completedLaps: 1 },
+  });
+  race.step(() => cross(circuit.gates.at(-1)!));
+  expect(race.results.map(({ id, place }) => [id, place])).toEqual([
+    ['b', 1],
+    ['a', null],
+  ]);
 });
 
 test('общий отсчёт отменяется, если остаётся один игрок', () => {

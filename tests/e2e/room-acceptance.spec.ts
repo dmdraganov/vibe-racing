@@ -303,9 +303,9 @@ for (const { players, delay, scenario } of cases) {
             present.map(async ({ roster }) => {
               const hosts = roster
                 .getByRole('listitem')
-                .filter({ hasText: ' · хост' });
+                .filter({ hasText: ' (хост' });
               await expect(hosts).toHaveCount(1);
-              await expect(hosts.first()).toContainText(`${host.name} · хост`);
+              await expect(hosts.first()).toContainText(`${host.name} (хост`);
               await expect(roster.getByRole('listitem')).toHaveCount(
                 present.length
               );
@@ -424,7 +424,7 @@ for (const { players, delay, scenario } of cases) {
             await measure('заезд');
             await a.page
               .locator('#room-message')
-              .filter({ hasText: 'Финиш · ожидание остальных' })
+              .filter({ hasText: 'Финиш. Ждём остальных' })
               .waitFor({ timeout: 295_000 });
             const waitingAt = (await a.observe()).elapsedSeconds;
             await closeRoom(a);

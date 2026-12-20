@@ -4,6 +4,8 @@ import { isProfileToken } from '@game/protocol';
 import {
   createProfile,
   type EventOutcome,
+  type GarageCommand,
+  type GarageSettlement,
   type PlayerProfile,
   type Settlement,
 } from '@game/core';
@@ -45,6 +47,19 @@ export function createProfiles(connectionString: string) {
     ): Promise<Settlement | 'conflict' | 'unavailable'> {
       try {
         return await database.settle(profileId, outcome);
+      } catch {
+        return 'unavailable';
+      }
+    },
+
+    async garage(
+      profileId: string,
+      command: GarageCommand
+    ): Promise<
+      GarageSettlement | 'conflict' | 'invalid' | 'insufficient' | 'unavailable'
+    > {
+      try {
+        return await database.garage(profileId, command);
       } catch {
         return 'unavailable';
       }

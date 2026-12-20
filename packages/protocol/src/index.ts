@@ -6,6 +6,12 @@ export {
 } from './messages/profile.ts';
 export { LobbyState } from './schemas/lobby.ts';
 export {
+  readGarageRequest,
+  readGarageMessage,
+  type GarageMessage,
+  type GarageRequest,
+} from './messages/garage.ts';
+export {
   isInputPacket,
   raceMessages,
   raceNetwork,

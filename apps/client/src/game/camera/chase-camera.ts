@@ -18,6 +18,9 @@ export function createChaseCamera(
   let fov = 65;
 
   return {
+    setTopSpeed(value: number) {
+      topSpeed = value;
+    },
     update(state: DriveState, dt: number, snap = false) {
       const turn = state.yaw - yaw;
       yaw = snap

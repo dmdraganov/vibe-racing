@@ -1,9 +1,14 @@
-import { settings } from '@game/content';
+import { playableVehicles, settings } from '@game/content';
 import {
   createProfile,
   settleEvent,
+  settleGarage,
+  stockVehicle,
   type EventOutcome,
   type EventReceipt,
+  type GarageCommand,
+  type GarageReceipt,
+  type GarageSettlement,
   type PlayerProfile,
   type Settlement,
 } from '@game/core';
@@ -12,6 +17,23 @@ const databaseName = 'afterlight-solo';
 const profileStore = 'profiles';
 const receiptStore = 'receipts';
 const profileId = 'solo';
+
+type StoredProfile = Omit<PlayerProfile, 'garage'> &
+  Partial<Pick<PlayerProfile, 'garage'>>;
+
+// P1.2 stored only ownership. Persist the normalized profile on the next write.
+function normalize(profile: StoredProfile | undefined): PlayerProfile {
+  if (!profile) return createProfile(profileId, settings.economy);
+  return {
+    ...profile,
+    garage: Object.fromEntries(
+      profile.ownedVehicles.map((id) => [
+        id,
+        profile.garage?.[id] ?? stockVehicle(),
+      ])
+    ),
+  };
+}
 
 function openDatabase(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -44,13 +66,13 @@ export async function loadLocalProfile(): Promise<PlayerProfile | null> {
       .transaction(profileStore)
       .objectStore(profileStore)
       .get(profileId);
-    const profile = await new Promise<PlayerProfile | undefined>(
+    const profile = await new Promise<StoredProfile | undefined>(
       (resolve, reject) => {
         request.onerror = () => reject(request.error);
         request.onsuccess = () => resolve(request.result);
       }
     );
-    return profile ?? createProfile(profileId, settings.economy);
+    return normalize(profile);
   } catch {
     return null;
   } finally {
@@ -58,9 +80,42 @@ export async function loadLocalProfile(): Promise<PlayerProfile | null> {
   }
 }
 
-export async function saveLocalOutcome(
+export function saveLocalOutcome(
   outcome: EventOutcome
 ): Promise<Settlement | 'conflict' | 'unavailable'> {
+  return save(outcome.eventId, (profile, previous) => {
+    if (previous && 'command' in previous) return 'conflict';
+    return settleEvent(profile, outcome, previous);
+  });
+}
+
+export function saveLocalGarage(
+  command: GarageCommand
+): Promise<
+  GarageSettlement | 'conflict' | 'invalid' | 'insufficient' | 'unavailable'
+> {
+  return save(command.eventId, (profile, previous) => {
+    if (previous && 'outcome' in previous) return 'conflict';
+    return settleGarage(
+      profile,
+      command,
+      previous,
+      playableVehicles,
+      settings.economy
+    );
+  });
+}
+
+async function save<
+  T extends
+    Settlement | GarageSettlement | 'conflict' | 'invalid' | 'insufficient',
+>(
+  eventId: string,
+  settle: (
+    profile: PlayerProfile,
+    previous: EventReceipt | GarageReceipt | undefined
+  ) => T
+): Promise<T | 'unavailable'> {
   let database: IDBDatabase | null = null;
   try {
     database = await openDatabase();
@@ -71,26 +126,22 @@ export async function saveLocalOutcome(
       { durability: 'strict' }
     );
     return await new Promise((resolve) => {
-      let settlement: Settlement | 'conflict' | 'unavailable' = 'unavailable';
+      let settlement: T | 'unavailable' = 'unavailable';
       transaction.onabort = () => resolve('unavailable');
       transaction.oncomplete = () => resolve(settlement);
 
       const profiles = transaction.objectStore(profileStore);
       const receipts = transaction.objectStore(receiptStore);
-      const receiptKey = [outcome.eventId, profileId];
+      const receiptKey = [eventId, profileId];
       const profile = profiles.get(profileId);
       const receipt = receipts.get(receiptKey);
       // Both reads and any writes are queued within the same active transaction.
       receipt.onsuccess = () => {
         try {
-          const current: PlayerProfile | undefined = profile.result;
-          const previous: EventReceipt | undefined = receipt.result;
-          settlement = settleEvent(
-            current ?? createProfile(profileId, settings.economy),
-            outcome,
-            previous
-          );
-          if (settlement !== 'conflict' && !previous) {
+          const previous: EventReceipt | GarageReceipt | undefined =
+            receipt.result;
+          settlement = settle(normalize(profile.result), previous);
+          if (typeof settlement !== 'string' && !previous) {
             profiles.put(settlement.profile, profileId);
             receipts.add(settlement.receipt, receiptKey);
           }

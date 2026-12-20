@@ -6,6 +6,7 @@ import type {
   RoadWorldConfig,
 } from '@game/content';
 import { buildCircuit, roadBarrier, roundCorners } from './circuit.ts';
+import { drivewayHalfWidth, placeRepair } from './repair.ts';
 import { createRoadRoute, offsetRoad } from './road.ts';
 
 type Axis = ReturnType<typeof createRoadRoute>;
@@ -15,24 +16,32 @@ interface Road {
   route: Axis;
   closed: boolean;
   openings: { station: number; side: number }[];
+  driveways: { station: number; side: number }[];
 }
 
 // Paint and barriers use the same cuts, including on the parent of a branch.
-function roadEdges({ road, route, closed, openings }: Road, half: number) {
+function roadEdges(
+  { road, route, closed, openings, driveways }: Road,
+  half: number
+) {
+  const allCuts = [
+    ...openings.map((cut) => ({ ...cut, size: half })),
+    ...driveways.map((cut) => ({ ...cut, size: drivewayHalfWidth })),
+  ].sort((a, b) => a.station - b.station);
   return [-1, 1].flatMap((side) => {
-    const cuts = openings.filter((cut) => cut.side === side);
+    const cuts = allCuts.filter((cut) => cut.side === side);
     if (!cuts.length) return [{ road, closed, side }];
     let start = 0;
     const edges = [];
-    for (const { station } of cuts) {
-      if (station - half <= start || station + half >= route.length)
+    for (const { station, size } of cuts) {
+      if (station - size <= start || station + size >= route.length)
         throw new Error('Overlapping junctions or insufficient approach');
       edges.push({
-        road: route.slice(start, station - half),
+        road: route.slice(start, station - size),
         closed: false,
         side,
       });
-      start = station + half;
+      start = station + size;
     }
     edges.push({ road: route.slice(start, route.length), closed: false, side });
     return edges;
@@ -78,8 +87,16 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
   const { roadWidth: width, road, surface } = circuit.area;
   const half = width / 2;
   const graph: RoadGraph = { nodes: {}, sections: [] };
-  const ring: Road = { id: track.id, road, route, closed: true, openings: [] };
+  const ring: Road = {
+    id: track.id,
+    road,
+    route,
+    closed: true,
+    openings: [],
+    driveways: [],
+  };
   const roads = [ring];
+  const services: ReturnType<typeof placeRepair>[] = [];
   const nodes = new Map<string, { parent: Road; station: number }>();
   function register(
     id: string,
@@ -173,14 +190,17 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
       route: createRoadRoute(road, false),
       closed: false,
       openings: [],
+      driveways: [],
     };
     roads.push(link);
     let previous = { id: from, district };
     let offset = 0;
     let station = -half;
+    let sectionStart = station;
     function section(next: string, index: number) {
+      const sectionId = `${id}-${previous.id}`;
       graph.sections.push({
-        id: `${id}-${previous.id}`,
+        id: sectionId,
         from: previous.id,
         to: next,
         centerline: axis.slice(offset, index + 1),
@@ -188,6 +208,24 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
         surface,
         district: previous.district,
       });
+      for (const site of config.services) {
+        if (site.section !== sectionId) continue;
+        const center = sectionStart + site.distance;
+        const start = center - drivewayHalfWidth;
+        const end = center + drivewayHalfWidth;
+        const span = link.route.slice(start, end);
+        if (
+          start <= sectionStart ||
+          end >= station ||
+          span.length !== 2 ||
+          span[0]![1] !== span[1]![1]
+        )
+          throw new Error(`Service requires a flat straight on ${sectionId}`);
+        link.driveways.push({ station: center, side: site.side });
+        const edge = link.route.at(center, site.side * half);
+        services.push(placeRepair(previous.district, edge, site.side));
+      }
+      sectionStart = station;
       offset = index;
     }
     for (let i = 1; i < axis.length; i++) {
@@ -206,6 +244,8 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
     }
     section(to, axis.length - 1);
   }
+  if (!services.length || services.length !== config.services.length)
+    throw new Error('Missing repair station or unknown service section');
   for (const { openings } of roads)
     openings.sort((a, b) => a.station - b.station);
   const edges = roads.flatMap((road) => roadEdges(road, half));
@@ -214,6 +254,9 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
     if (closed) edge.push(edge[0]!);
     return edge.slice(1).map((end, i) => roadBarrier(edge[i]!, end));
   });
+  const serviceWalls = new Set(services.flatMap(({ walls }) => walls));
+  for (const service of services) barriers.push(...service.barriers);
+  barriers.push(...serviceWalls);
   const area: DrivingAreaConfig = {
     ...circuit.area,
     id: config.id,
@@ -225,6 +268,9 @@ export function buildRoadWorld(config: RoadWorldConfig, track: CircuitConfig) {
     ...circuit,
     area,
     graph,
+    repairStations: services.map(({ station }) => station),
+    serviceModels: config.serviceModels,
+    serviceWalls,
     circuitSections,
     halfSize: config.halfSize,
     roads,

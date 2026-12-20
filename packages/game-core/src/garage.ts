@@ -1,0 +1,176 @@
+import type {
+  EconomySettings,
+  Levels,
+  NitroConfig,
+  Upgrade,
+  VehicleConfig,
+  VehicleHandling,
+} from '@game/content';
+import type { PlayerProfile } from './progression.ts';
+
+export interface VehicleState {
+  hp: number;
+  levels: Levels;
+}
+
+const fullHp = 100;
+
+export function stockVehicle(): VehicleState {
+  return {
+    hp: fullHp,
+    levels: {
+      engine: 0,
+      turbo: 0,
+      gear: 0,
+      brake: 0,
+      suspension: 0,
+      tire: 0,
+      nitro: 0,
+    },
+  };
+}
+
+export function setupKey(levels: Levels): string {
+  const { engine, turbo, gear, brake, suspension, tire, nitro } = levels;
+  const key = [engine, turbo, gear, brake, suspension, tire, nitro].join('');
+  return key === '0000000' ? 'stock' : key;
+}
+
+export function tuneVehicle(
+  vehicle: VehicleConfig,
+  nitro: NitroConfig,
+  levels: Levels,
+  rules: EconomySettings
+): { physics: VehicleHandling; nitro: NitroConfig } {
+  const base = vehicle.physics;
+  const { engine, turbo, gear, brake, suspension, tire } = rules.upgrades;
+  return {
+    physics: {
+      ...base,
+      acceleration:
+        base.acceleration *
+        (1 +
+          engine.acceleration * levels.engine +
+          turbo.acceleration * levels.turbo),
+      topSpeed:
+        base.topSpeed *
+        (1 + turbo.topSpeed * levels.turbo + gear.topSpeed * levels.gear),
+      braking: base.braking * (1 + brake.braking * levels.brake),
+      lateralDamping:
+        base.lateralDamping * (1 + suspension.lateralDamping * levels.suspension),
+      steeringRate:
+        base.steeringRate * (1 + suspension.steeringRate * levels.suspension),
+      grip: base.grip * (1 + tire.grip * levels.tire),
+    },
+    nitro: {
+      ...nitro,
+      capacity: nitro.capacity + rules.upgrades.nitro.capacity * levels.nitro,
+    },
+  };
+}
+
+export type GarageCommand = { eventId: string; vehicleId: string } & (
+  | { kind: 'buy' }
+  | { kind: 'upgrade'; category: Upgrade; level: number }
+  | { kind: 'repair'; hp: number }
+  | { kind: 'damage'; damage: number }
+);
+
+export interface GarageReceipt {
+  command: GarageCommand;
+  delta: number;
+  balance: number;
+  evacuated: boolean;
+}
+
+export interface GarageSettlement {
+  profile: PlayerProfile;
+  receipt: GarageReceipt;
+}
+
+function sameCommand(a: GarageCommand, b: GarageCommand) {
+  if (a.eventId !== b.eventId || a.vehicleId !== b.vehicleId) return false;
+  switch (a.kind) {
+    case 'buy':
+      return b.kind === 'buy';
+    case 'upgrade':
+      return (
+        b.kind === 'upgrade' && a.category === b.category && a.level === b.level
+      );
+    case 'repair':
+      return b.kind === 'repair' && a.hp === b.hp;
+    case 'damage':
+      return b.kind === 'damage' && a.damage === b.damage;
+  }
+}
+
+/** Read the profile and previous receipt in the same transaction. */
+export function settleGarage(
+  profile: PlayerProfile,
+  command: GarageCommand,
+  previous: GarageReceipt | undefined,
+  vehicles: Readonly<Record<string, VehicleConfig>>,
+  rules: EconomySettings
+): GarageSettlement | 'conflict' | 'insufficient' | 'invalid' {
+  if (previous) {
+    return sameCommand(previous.command, command)
+      ? { profile, receipt: previous }
+      : 'conflict';
+  }
+  const { vehicleId } = command;
+  const vehicle = vehicles[vehicleId];
+  if (!command.eventId || !vehicle || vehicle.id !== vehicleId) return 'invalid';
+
+  let ownedVehicles = profile.ownedVehicles;
+  let state = profile.garage[vehicleId];
+  let cost = 0;
+  let evacuated = false;
+  if (command.kind === 'buy') {
+    if (state || ownedVehicles.includes(vehicleId)) return 'invalid';
+    cost = vehicle.price;
+    ownedVehicles = [...ownedVehicles, vehicleId];
+    state = stockVehicle();
+  } else {
+    if (!state || !ownedVehicles.includes(vehicleId)) return 'invalid';
+    switch (command.kind) {
+      case 'upgrade': {
+        const { category, level } = command;
+        if (!Object.hasOwn(rules.upgrades, category)) return 'invalid';
+        const price = rules.upgrades[category].prices[level - 1];
+        if (price === undefined || level !== state.levels[category] + 1)
+          return 'invalid';
+        cost = price;
+        state = { ...state, levels: { ...state.levels, [category]: level } };
+        break;
+      }
+      case 'repair':
+        if (command.hp !== state.hp || state.hp >= fullHp) return 'invalid';
+        cost = Math.ceil((fullHp - state.hp) * rules.repairPerHp);
+        state = { ...state, hp: fullHp };
+        break;
+      case 'damage': {
+        if (!Number.isSafeInteger(command.damage) || command.damage <= 0)
+          return 'invalid';
+        const hp = state.hp - command.damage;
+        evacuated = hp <= 0;
+        if (evacuated) cost = Math.min(profile.credits, rules.evacuationCost);
+        state = { ...state, hp: evacuated ? fullHp : hp };
+        break;
+      }
+      default:
+        return 'invalid';
+    }
+  }
+  const balance = profile.credits - cost;
+  if (!Number.isSafeInteger(balance) || cost < 0) return 'invalid';
+  if (balance < 0) return 'insufficient';
+  return {
+    profile: {
+      ...profile,
+      credits: balance,
+      ownedVehicles,
+      garage: { ...profile.garage, [vehicleId]: state },
+    },
+    receipt: { command, delta: balance - profile.credits, balance, evacuated },
+  };
+}

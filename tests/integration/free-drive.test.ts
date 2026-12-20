@@ -11,13 +11,14 @@ const area = content.drivingAreas['practice-yard'];
 const mx5 = content.vehicles.mx5.physics;
 const drives: FreeDrive[] = [];
 
-async function setup(config: DrivingAreaConfig = area) {
+async function setup(config: DrivingAreaConfig = area, initialHp?: number) {
   const drive = await createFreeDrive(
     settings.physics,
     config,
     mx5,
     settings.nitro,
-    content.surfaces.asphalt.grip
+    content.surfaces.asphalt.grip,
+    initialHp
   );
   drives.push(drive);
   return drive;
@@ -31,6 +32,105 @@ function step(drive: FreeDrive, ticks: number, input: Partial<DrivingInput>) {
 
 afterEach(() => {
   for (const drive of drives.splice(0)) drive.dispose();
+});
+
+const corridor: DrivingAreaConfig = {
+  ...area,
+  spawn: { position: [0, 0, 0], rotation: 0 },
+  barriers: [
+    { position: [0, 0.5, 11], halfExtents: [100, 1, 1] },
+    { position: [0, 0.5, -11], halfExtents: [100, 1, 1] },
+  ],
+};
+
+function hitWall(drive: FreeDrive, velocityZ: number, velocityX = 0) {
+  drive.restore({
+    ...drive.snapshot(),
+    z: Math.sign(velocityZ) * (10 - mx5.length / 2),
+    velocityX,
+    velocityZ,
+  });
+  return drive.step(idleDrivingInput);
+}
+
+test('урон зависит от нормальной скорости до удара и ограничен 35 HP', async () => {
+  const drive = await setup(corridor);
+  expect(hitWall(drive, 4, 30).hp).toBe(100);
+  expect(hitWall(drive, 12, 30).hp).toBe(88);
+  expect(drive.impactSpeed).toBeCloseTo(12 - (0.12 + 0.0008 * 12 ** 2) / 60);
+  expect(hitWall(drive, -40).hp).toBe(53);
+  expect(drive.reset().hp).toBe(53);
+  expect(drive.place(corridor.spawn, true).hp).toBe(53);
+});
+
+test('повторный урон через 30 шагов учитывает ограждение и снимок', async () => {
+  const drive = await setup(corridor);
+  expect(hitWall(drive, 12).hp).toBe(88);
+  const saved = drive.snapshot();
+  expect(hitWall(drive, -12).hp).toBe(76);
+  drive.restore(saved);
+  step(drive, 28, {});
+  expect(hitWall(drive, 12).hp).toBe(88);
+  expect(hitWall(drive, 12).hp).toBe(76);
+});
+
+test('границы HP меняют тягу и предел скорости, ремонт восстанавливает их', async () => {
+  const drive = await setup(corridor, 10);
+  expect(drive.getState().hp).toBe(10);
+  for (const [hp, factor] of [
+    [1, 0.7],
+    [19, 0.7],
+    [20, 0.85],
+    [49, 0.85],
+    [50, 0.95],
+    [79, 0.95],
+    [80, 1],
+    [100, 1],
+  ] as const) {
+    drive.setHp(hp);
+    drive.restore({ ...drive.snapshot(), velocityZ: 10 });
+    const thrust =
+      mx5.acceleration * factor * (1 - 10 / (mx5.topSpeed * factor));
+    expect(step(drive, 1, { throttle: true }).speed).toBeCloseTo(
+      10 + (thrust - 0.2) / 60,
+      5
+    );
+  }
+});
+
+test('при 10 HP нитро усиливает тягу, выше предела машина замедляется плавно', async () => {
+  const drive = await setup(corridor, 10);
+  drive.restore({ ...drive.snapshot(), velocityZ: 10 });
+  for (const nitro of [false, true, false]) {
+    const v = drive.getState().speed;
+    const limit = mx5.topSpeed * 0.7 * (nitro ? 1.1 : 1);
+    const thrust =
+      mx5.acceleration * 0.7 * (nitro ? 1.35 : 1) * (1 - v / limit);
+    const state = step(drive, 1, { throttle: true, nitro });
+    expect(state.nitroActive).toBe(nitro);
+    expect(state.speed).toBeCloseTo(
+      v + (thrust - 0.12 - 0.0008 * v ** 2) / 60,
+      5
+    );
+  }
+  drive.restore({ ...drive.snapshot(), velocityZ: 35 });
+  expect(step(drive, 1, { throttle: true }).speed).toBeCloseTo(
+    35 - (0.12 + 0.0008 * 35 ** 2) / 60,
+    5
+  );
+});
+
+test('при 0 HP нет тяги в обе стороны и расхода нитро', async () => {
+  const drive = await setup(corridor, 10);
+  expect(hitWall(drive, 12).hp).toBe(0);
+  drive.place(corridor.spawn);
+  expect(step(drive, 60, { throttle: true }).speed).toBe(0);
+  expect(step(drive, 60, { brake: true }).speed).toBe(0);
+  drive.restore({ ...drive.snapshot(), velocityZ: 10 });
+  const state = step(drive, 1, { throttle: true, nitro: true });
+  expect(state.nitroActive).toBe(false);
+  expect(state.nitro).toBe(settings.nitro.capacity);
+  expect(state.speed).toBeCloseTo(10 - 0.2 / 60, 5);
 });
 
 test('MX-5 разгоняется, тормозит и переходит на задний ход около остановки', async () => {

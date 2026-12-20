@@ -8,6 +8,8 @@ import {
   buildCircuit,
   createFreeDrive,
   idleDrivingInput,
+  stockVehicle,
+  tuneVehicle,
   type FreeDrive,
 } from '@game/core';
 import { expect, test } from 'vitest';
@@ -17,12 +19,18 @@ const { tickRate } = settings.physics;
 const throttle = { ...idleDrivingInput, throttle: true };
 const brake = { ...idleDrivingInput, brake: true };
 
-async function setup(id: VehicleId) {
+async function setup(id: VehicleId, levels = stockVehicle().levels) {
+  const tuned = tuneVehicle(
+    playableVehicles[id],
+    settings.nitro,
+    levels,
+    settings.economy
+  );
   return createFreeDrive(
     settings.physics,
     { ...area, spawn: route.at(0) },
-    playableVehicles[id].physics,
-    settings.nitro,
+    tuned.physics,
+    tuned.nitro,
     content.surfaces.asphalt.grip
   );
 }
@@ -57,8 +65,11 @@ for (const { id } of Object.values(playableVehicles)) {
         return first;
       }
       const clear = settings.environment.weather.find((p) => p.id === 'clear');
-      const rain = settings.environment.weather.find((p) => p.id === 'sun-rain');
-      if (!clear || !rain) throw new Error('Для замера нужны ясная погода и дождь');
+      const rain = settings.environment.weather.find(
+        (p) => p.id === 'sun-rain'
+      );
+      if (!clear || !rain)
+        throw new Error('Для замера нужны ясная погода и дождь');
       const dry = repeat(clear.grip);
       const wet = repeat(rain.grip);
       expect(Math.abs(dry.seconds - targets[id])).toBeLessThan(0.15);
@@ -71,11 +82,15 @@ for (const { id } of Object.values(playableVehicles)) {
   });
 }
 
-async function turn(id: VehicleId) {
-  const drive = await setup(id);
+async function turn(id: VehicleId, levels = stockVehicle().levels) {
+  const drive = await setup(id, levels);
   try {
     drive.restore({ ...drive.snapshot(), speed: 15, velocityZ: 15 });
-    const input = { ...idleDrivingInput, steering: 1, handbrake: true } as const;
+    const input = {
+      ...idleDrivingInput,
+      steering: 1,
+      handbrake: true,
+    } as const;
     for (let i = 0; i < tickRate / 2; i++) drive.step(input);
     const { yaw, velocityX, velocityZ } = drive.snapshot();
     const slip = yaw - Math.atan2(velocityX, velocityZ);
@@ -89,6 +104,36 @@ async function turn(id: VehicleId) {
     drive.dispose();
   }
 }
+
+test('MX-5: тюнинг улучшает разгон, торможение и поворот; ремонт возвращает тягу', async () => {
+  const levels = {
+    ...stockVehicle().levels,
+    engine: 2,
+    brake: 2,
+    suspension: 2,
+  };
+  const stock = await setup('mx5');
+  const tuned = await setup('mx5', levels);
+  try {
+    const start = tuned.snapshot();
+    const base = measure(stock, 1);
+    const healthy = measure(tuned, 1);
+    expect(healthy.seconds).toBeLessThan(base.seconds);
+    expect(healthy.meters).toBeLessThan(base.meters);
+    tuned.restore({ ...start, hp: 40 });
+    const damaged = measure(tuned, 1);
+    expect(damaged.seconds).toBeGreaterThan(healthy.seconds);
+    tuned.place(route.at(0));
+    tuned.setHp(100);
+    expect(measure(tuned, 1)).toEqual(healthy);
+    expect((await turn('mx5', levels)).yaw).toBeGreaterThan(
+      (await turn('mx5')).yaw
+    );
+  } finally {
+    stock.dispose();
+    tuned.dispose();
+  }
+});
 
 test('при 54 км/ч MX-5 быстрее поворачивает, 350Z удерживает занос, GT-R устойчивее', async () => {
   const mx5 = await turn('mx5');

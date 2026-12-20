@@ -119,7 +119,7 @@ test('клиент старой версии получает отказ до в
   );
   await expect(
     page.getByRole('list', { name: 'Игроки' }).getByRole('listitem')
-  ).toHaveText(['Мира · хост · вы']);
+  ).toHaveText(['Мира (хост, вы)']);
 });
 
 test('поздний вход в середине перехода к дождю сохраняет время и сцепление', async ({
@@ -173,7 +173,7 @@ test('поздний вход в середине перехода к дождю
   expect(storm.downpour).toBe(1);
   await expect.poll(() => read(page)).toEqual(storm);
   await page.close();
-  await expect(guest.locator('#room-players')).toHaveText('Лев · хост · вы');
+  await expect(guest.locator('#room-players')).toHaveText('Лев (хост, вы)');
   expect(await read(guest)).toEqual(storm);
 });
 
@@ -188,7 +188,7 @@ test(
         'без прогресса'
       );
       await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
-        'Мира · хост'
+        player === page ? 'Мира (хост, вы)' : 'Мира (хост)'
       );
       await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
         'Лев'
@@ -370,7 +370,7 @@ test('частичный старт, поздний вход, лимит ком�
   await expect(racer.locator('#race-lap')).toHaveText('1/2');
   await page.close();
   await expect(racer.getByRole('list', { name: 'Игроки' })).toContainText(
-    'Гонщик · хост'
+    'Гонщик (хост, вы)'
   );
   await racer.bringToFront();
   await racer.keyboard.press('Escape');
@@ -545,11 +545,11 @@ test('задержка сети, повторные входы и три зае�
       'Связь с комнатой потеряна. Войдите заново по коду.'
     );
     await expect(host.roster.getByRole('listitem')).toHaveCount(count - 1);
-    await expect(host.roster).toContainText(`${host.name} · хост`);
+    await expect(host.roster).toContainText(`${host.name} (хост, вы)`);
     await expect(host.roster).not.toContainText(driver.name);
     expect(await joinRoom(driver.page, driver.name, code)).toBe(code);
     await expect(host.roster.getByRole('listitem')).toHaveCount(count);
-    await expect(driver.roster).toContainText(`${host.name} · хост`);
+    await expect(driver.roster).toContainText(`${host.name} (хост)`);
     await expect(driver.hud).toBeHidden();
     await expect(driver.start).toBeHidden();
   }
@@ -576,7 +576,7 @@ test('задержка сети, повторные входы и три зае�
     const finishers = [nextHost, ...rest];
     await test.step(`Заезд на ${field.length} игроков`, async () => {
       await expect(host.roster.getByRole('listitem')).toHaveCount(field.length);
-      await expect(host.roster).toContainText(`${host.name} · хост`);
+      await expect(host.roster).toContainText(`${host.name} (хост, вы)`);
       await host.start.click();
       const checkMessages = (text: string) =>
         Promise.all(

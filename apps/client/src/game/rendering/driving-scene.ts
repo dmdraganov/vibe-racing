@@ -8,12 +8,9 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import type { Position, VehicleId } from '@game/content';
-import {
-  offsetRoad,
-  type RaceGate,
-  type RoadWorld,
-} from '@game/core';
+import { offsetRoad, type RaceGate, type RoadWorld } from '@game/core';
 import { addBayEnvironment } from './bay-environment.ts';
+import { addServices } from './services.ts';
 import { roadSurface } from './bay-surfaces.ts';
 import { createEnvironment } from './environment.ts';
 import type { LampPost } from './projected-shadows.ts';
@@ -129,7 +126,9 @@ export function createDrivingScene(
     strip('asphalt ribbon', road, -halfWidth, halfWidth, 0, asphalt, closed);
     for (let distance = 6; distance < axis.length - 4; distance += 10) {
       if (
-        openings.some(({ station }) => Math.abs(distance - station) < halfWidth + 2)
+        openings.some(
+          ({ station }) => Math.abs(distance - station) < halfWidth + 2
+        )
       )
         continue;
       const {
@@ -153,12 +152,14 @@ export function createDrivingScene(
     }
   }
 
-  for (const {
-    position: [x, y, z],
-    halfExtents: [hx, hy, hz],
-    rotation = 0,
-    pitch = 0,
-  } of area.barriers) {
+  for (const barrier of area.barriers) {
+    if (world.serviceWalls.has(barrier)) continue;
+    const {
+      position: [x, y, z],
+      halfExtents: [hx, hy, hz],
+      rotation = 0,
+      pitch = 0,
+    } = barrier;
     box(
       'barrier',
       [x, y, z],
@@ -184,6 +185,7 @@ export function createDrivingScene(
   const gateMarker = new TransformNode('active checkpoint', scene);
   gateMarker.setEnabled(false);
   addBayEnvironment(scene, world, box, material);
+  addServices(scene, world, box, material);
   const active = material('active gate', '#76ffed');
   active.disableLighting = true;
   active.emissiveColor = Color3.FromHexString('#76ffed');

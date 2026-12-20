@@ -9,6 +9,8 @@ export const raceMessages = {
   continue: 'continueDriving',
   profile: 'profile',
   requestProfile: 'requestProfile',
+  garage: 'garage',
+  garageState: 'garageState',
 } as const;
 
 export const raceNetwork = {

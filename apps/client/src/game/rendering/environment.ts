@@ -58,6 +58,7 @@ export function createEnvironment(
     'running lights': '#fff2cd',
     'bay circuit lettering': '#999999',
     'reflective amber': '#b36728',
+    'service paint': '#ce8029',
   })) {
     const material = scene.getMaterialByName(name);
     if (material instanceof StandardMaterial)
@@ -68,6 +69,7 @@ export function createEnvironment(
   for (const mesh of scene.meshes) {
     if (
       mesh.material === asphalt ||
+      mesh.material?.name === 'service concrete' ||
       mesh.material === paint ||
       mesh.material === stripe
     ) {

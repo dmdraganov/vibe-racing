@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { playableVehicles } from '@game/content';
-import { chooseCar } from './garage.ts';
+import { playableVehicles, settings } from '@game/content';
+import { createProfile, recordKey } from '@game/core';
+import { chooseCar, seedGarage } from './garage.ts';
 
 test.use({
   viewport: { width: 900, height: 560 },
@@ -16,9 +17,10 @@ test('выбор машины, отмена и повторный вход бе�
   await expect(page.locator('#selected-car')).toHaveText(
     playableVehicles.mx5.name
   );
-  await chooseCar(page, '350z');
   await page.locator('#choose-car').click();
   const options = page.locator('#garage-options button');
+  await expect(page.locator('#garage-options button:visible')).toHaveCount(1);
+  await page.locator('#garage-tabs [value="shop"]').click();
   await expect(options).toHaveCount(5);
   for (const { name } of Object.values(playableVehicles)) {
     const option = options.filter({ hasText: name });
@@ -30,6 +32,26 @@ test('выбор машины, отмена и повторный вход бе�
       'false'
     );
   }
+  await options.filter({ hasText: playableVehicles['350z'].name }).click();
+  await expect(page.locator('#garage-quote')).toContainText('Не хватает');
+  await expect(page.locator('#garage-purchase:disabled')).toHaveCount(1);
+  await expect(page.locator('#garage [value="select"]')).toBeHidden();
+  await page.keyboard.press('Escape');
+
+  const profile = createProfile('solo', settings.economy);
+  profile.credits = playableVehicles['350z'].price;
+  await seedGarage(page, profile);
+  await page.locator('#choose-car').click();
+  await page.locator('#garage-tabs [value="shop"]').click();
+  await options.filter({ hasText: playableVehicles['350z'].name }).click();
+  await page.locator('#garage-purchase').click();
+  await expect(page.locator('#garage-balance')).toHaveText('Баланс: 0 кр.');
+  await page.locator('#garage [value="select"]').click();
+  await expect(page.locator('#selected-car')).toHaveText(
+    playableVehicles['350z'].name
+  );
+  await page.locator('#choose-car').click();
+  await options.filter({ hasText: playableVehicles.mx5.name }).click();
   await page.keyboard.press('Escape');
   await page.locator('#play').click();
   await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 20_000 });
@@ -41,12 +63,55 @@ test('выбор машины, отмена и повторный вход бе�
   await expect(page.locator('#selected-car')).toHaveText(
     playableVehicles['350z'].name
   );
-  await chooseCar(page, 'supra');
+  await chooseCar(page, 'mx5');
   await page.locator('#time-trial').click();
   await expect(page.locator('#drive-car')).toHaveText(
-    playableVehicles.supra.name
+    playableVehicles.mx5.name
   );
   await expect(page.locator('#race-hud')).toBeVisible();
+});
+
+test('тюнинг сохраняет уровень, баланс и отдельный рекорд', async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname.startsWith('/game/'),
+    (route) => route.abort()
+  );
+  await page.goto('/');
+  await expect(page.locator('#local-profile')).toHaveAttribute(
+    'data-status',
+    'ready'
+  );
+  const profile = createProfile('solo', settings.economy);
+  profile.records[recordKey('mx5', settings.economy.routeId)] = 90;
+  await seedGarage(page, profile);
+  await page.reload();
+  await expect(page.locator('#local-profile-record')).toContainText('1:30');
+  await page.locator('#choose-car').click();
+  const tuning = page.locator('#garage-tabs [value="tuning"]');
+  await tuning.click();
+  const categories = page.locator('#garage-upgrades button');
+  await expect(categories).toHaveCount(7);
+  for (let index = 6; index >= 0; index--) {
+    await categories.nth(index).click();
+    await expect(page.locator('#garage-specs')).toContainText('→');
+  }
+  await page.locator('#garage-purchase').click();
+  await expect(categories.first()).toContainText('Двигатель 1/3');
+  await expect(page.locator('#garage-purchase:disabled')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#local-profile-record')).toHaveText('—');
+  await page.reload();
+  const balance =
+    settings.economy.initialCredits -
+    settings.economy.upgrades.engine.prices[0];
+  await expect(page.locator('#local-profile-balance')).toHaveText(
+    balance.toLocaleString('ru')
+  );
+  await page.locator('#choose-car').click();
+  await tuning.click();
+  await expect(categories.first()).toContainText('Двигатель 1/3');
 });
 
 test('настройки сохраняются, каналы звука и масштаб меняются в игре', async ({

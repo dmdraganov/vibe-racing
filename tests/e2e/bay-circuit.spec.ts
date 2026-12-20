@@ -1,8 +1,13 @@
 /// <reference lib="dom" />
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { settings } from '@game/content';
-import type { DrivingInput } from '@game/core';
-import { makeCircuitReplay, replayTicksPerFrame } from './circuit-replay.ts';
+import { createProfile, type DrivingInput } from '@game/core';
+import { seedGarage } from './garage.ts';
+import {
+  makeCircuitReplay,
+  replayTicksPerFrame,
+  stationReplay,
+} from './circuit-replay.ts';
 import { prepareDrive, qualities, visualOnly } from './visual-run.ts';
 import { abortNextReceipt } from './profile-storage.ts';
 import type {} from '../../apps/client/src/scenes/drive-observer.ts';
@@ -30,24 +35,74 @@ if (lighting) {
   }
 } else {
   test(title, ({ page }, testInfo) => runCircuit(page, testInfo));
+  test('удар в гонке, эвакуация и оплаченный ремонт у станции', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const advance = await installClock(page, false);
+    await page.goto('/');
+    const profile = createProfile('solo', settings.economy);
+    profile.garage.mx5!.hp = 1;
+    await seedGarage(page, profile);
+    await page.locator('#time-trial').click();
+    await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 20000 });
+    await advance(31);
+    await expect(page.locator('#drive-hp')).toHaveText('1');
+    await page.keyboard.down('ArrowUp');
+    await advance(40);
+    await page.keyboard.down('ArrowRight');
+    await advance(18);
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.up('ArrowUp');
+    await expect(page.locator('#results-title')).toContainText('Эвакуация');
+    await expect(page.locator('#solo-reward-credits')).toHaveText('0');
+    await expect(page.locator('#solo-reward-balance')).toHaveText(/2\s*200/);
+    await page.locator('#continue-drive').click();
+    await advance(1);
+    await expect(page.locator('#drive-hp')).toHaveText('100');
+    const action = page.locator('#drive-action');
+    await expect(action).toBeVisible();
+    await expect(action).toContainText('Машина исправна');
+    await page.keyboard.down('ArrowDown');
+    await advance(stationReplay.reverse);
+    await page.keyboard.up('ArrowDown');
+    const hp = Number(await page.locator('#drive-hp').innerText());
+    expect(hp).toBeLessThan(100);
+    await expect(action).toContainText('Остановитесь в жёлтой рамке');
+    const price = (100 - hp) * settings.economy.repairPerHp;
+    await page.keyboard.down('ArrowUp');
+    await page.keyboard.down('ArrowRight');
+    await advance(stationReplay.right);
+    await page.keyboard.up('ArrowRight');
+    await advance(stationReplay.straight);
+    await page.keyboard.down('ArrowDown');
+    await advance(stationReplay.brake / 2);
+    await expect(action).toContainText('Снизьте скорость до 5 км/ч');
+    await page.keyboard.press('e');
+    await advance(stationReplay.brake / 2);
+    await page.keyboard.up('ArrowDown');
+    await page.keyboard.up('ArrowUp');
+    await expect(page.locator('#drive-hp')).toHaveText(String(hp));
+    await expect(action).toHaveText(`Ремонт за ${price} кр.`);
+    await page.keyboard.press('e');
+    await expect
+      .poll(async () => {
+        await advance(1);
+        return page.locator('#drive-hp').innerText();
+      })
+      .toBe('100');
+    await page.keyboard.press('Escape');
+    await page.locator('#exit-drive').click();
+    await expect(page.locator('#local-profile-balance')).toHaveText(
+      (2200 - price).toLocaleString('ru')
+    );
+    await page.reload();
+    await page.locator('#choose-car').click();
+    await expect(page.locator('#garage-vehicle')).toContainText('100 HP');
+  });
 }
 
-async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
-  // The standalone lighting reference still renders every frame. For the
-  // screenshot suite render consecutive frames around each capture instead.
-  const continuous = lighting && !visualOnly;
-  test.setTimeout(continuous ? 1_800_000 : 240_000);
-  const suffix = quality ? `-${quality}` : '';
-  const renderingErrors: string[] = [];
-  page.on('console', (message) => {
-    if (
-      message.type() === 'error' &&
-      /Unable to compile effect|SHADER ERROR/.test(message.text())
-    ) {
-      renderingErrors.push(message.text().slice(0, 200));
-    }
-  });
-  const replay = await makeCircuitReplay();
+async function installClock(page: Page, continuous: boolean) {
   await page.route(
     (url) => url.pathname.startsWith('/game/'),
     (route) => route.abort()
@@ -78,7 +133,7 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
     };
   }, frameMs);
 
-  const advance = (frames: number) =>
+  return (frames: number) =>
     page.evaluate(
       ({ frames, continuous }) => {
         for (let frame = 0; frame < frames; frame++)
@@ -88,6 +143,25 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
       },
       { frames, continuous }
     );
+}
+
+async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
+  // The standalone lighting reference still renders every frame. For the
+  // screenshot suite render consecutive frames around each capture instead.
+  const continuous = lighting && !visualOnly;
+  test.setTimeout(continuous ? 1_800_000 : 240_000);
+  const suffix = quality ? `-${quality}` : '';
+  const renderingErrors: string[] = [];
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      /Unable to compile effect|SHADER ERROR/.test(message.text())
+    ) {
+      renderingErrors.push(message.text().slice(0, 200));
+    }
+  });
+  const replay = await makeCircuitReplay();
+  const advance = await installClock(page, continuous);
   const runReplay = (inputs: DrivingInput[]) => {
     const batch = { inputs, continuous, draws: lighting ? 3 : 1 };
     return page.evaluate(({ inputs, continuous, draws }) => {

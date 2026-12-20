@@ -1,7 +1,7 @@
-import type { EventOutcome, PlayerProfile } from '@game/core';
+import type { EventOutcome, GarageCommand, PlayerProfile } from '@game/core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { insertProfile, readProfile } from './repositories/profiles.ts';
-import { settle } from './repositories/settlements.ts';
+import { garage, settle } from './repositories/settlements.ts';
 
 export function createPostgresProfiles(connectionString: string) {
   const db = drizzle({
@@ -26,6 +26,9 @@ export function createPostgresProfiles(connectionString: string) {
     },
     settle(profileId: string, outcome: EventOutcome) {
       return db.transaction((tx) => settle(tx, profileId, outcome));
+    },
+    garage(profileId: string, command: GarageCommand) {
+      return db.transaction((tx) => garage(tx, profileId, command));
     },
     close(): Promise<void> {
       return (closing ??= db.$client.end());

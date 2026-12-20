@@ -1,8 +1,8 @@
 import { defineRoom, defineServer, matchMaker } from '@colyseus/core';
 import { setImmediate } from 'node:timers/promises';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { isVehicleId, settings } from '@game/content';
-import { advanceWeather, idleDrivingInput } from '@game/core';
+import { isVehicleId, playableVehicles, settings } from '@game/content';
+import { advanceWeather, idleDrivingInput, stockVehicle } from '@game/core';
 import { rooms } from '@game/protocol';
 import { LobbyRoom } from '../../apps/server/src/rooms/lobby.room.ts';
 import { RaceRoom } from '../../apps/server/src/rooms/race.room.ts';
@@ -10,11 +10,24 @@ import {
   makeCircuitReplay,
   replayTicksPerFrame,
   replayWeatherRandom,
+  stationReplay,
 } from './circuit-replay.ts';
 
 class TestRaceRoom extends RaceRoom {
   protected override readonly weatherRandom = replayWeatherRandom;
   private held = false;
+
+  // The mixed-class replay and visual benchmark need an unlocked test fleet.
+  // Persistent profile tests always run against real ownership in PostgreSQL.
+  protected override temporaryProfile() {
+    const profile = super.temporaryProfile();
+    for (const id of Object.keys(playableVehicles)) {
+      if (profile.garage[id]) continue;
+      profile.ownedVehicles.push(id);
+      profile.garage[id] = stockVehicle();
+    }
+    return profile;
+  }
 
   protected override advanceTick() {
     if (!this.held) super.advanceTick();
@@ -86,6 +99,56 @@ class TestRaceRoom extends RaceRoom {
       super.advanceTick();
     }
     this.broadcastPatch();
+  }
+
+  hitBarrier() {
+    const id = this.state.hostId;
+    const player = this.state.players.get(id)!;
+    const hp = player.car.hp;
+    for (let i = 0; i < 30; i++) super.advanceTick();
+    for (let i = 0; i < 540 && player.car.hp === hp && !player.evacuated; i++) {
+      if (i % replayTicksPerFrame === 0) {
+        const frame = {
+          ...idleDrivingInput,
+          throttle: true,
+          nitro: true,
+          steering: i >= 360 ? 1 : 0,
+        };
+        this.receiveInput(id, {
+          seq: player.appliedSeq + 1,
+          revision: player.revision,
+          frames: [frame, frame],
+        });
+      }
+      super.advanceTick();
+    }
+    this.broadcastPatch();
+    return { hp: player.car.hp, evacuated: player.evacuated };
+  }
+
+  stationHit() {
+    const id = this.state.hostId;
+    const player = this.state.players.get(id)!;
+    for (let i = 0; i < 30; i++) super.advanceTick();
+    const { reverse, right, straight, brake } = stationReplay;
+    const braking = reverse + right + straight;
+    for (let i = 0; i < braking + brake; i++) {
+      const frame = {
+        ...idleDrivingInput,
+        throttle: i >= reverse,
+        brake: i < reverse || i >= braking,
+        steering: i >= reverse && i < reverse + right ? 1 : 0,
+      };
+      this.receiveInput(id, {
+        seq: player.appliedSeq + 1,
+        revision: player.revision,
+        frames: [frame, frame],
+      });
+      for (let tick = 0; tick < replayTicksPerFrame; tick++)
+        super.advanceTick();
+    }
+    this.broadcastPatch();
+    return { hp: player.car.hp, speed: player.car.speed };
   }
 
   async replay(operation: 'replay' | 'replay-timeout' | 'replay-first') {
@@ -177,6 +240,12 @@ const server = defineServer({
         case 'start':
           room.startRacing();
           break;
+        case 'hit':
+          response.json(room.hitBarrier());
+          return;
+        case 'station-hit':
+          response.json(room.stationHit());
+          return;
         case 'replay':
         case 'replay-timeout':
         case 'replay-first':

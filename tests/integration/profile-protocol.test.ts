@@ -1,6 +1,41 @@
 import { isVehicleId, settings } from '@game/content';
-import { readProfileMessage, readRaceJoin } from '@game/protocol';
+import { stockVehicle } from '@game/core';
+import {
+  readGarageMessage,
+  readProfileMessage,
+  readRaceJoin,
+} from '@game/protocol';
 import { expect, test } from 'vitest';
+
+test('клиент принимает только согласованный гараж с допустимыми HP и уровнями', () => {
+  const car = stockVehicle();
+  const message = {
+    status: 'ready',
+    eventId: '',
+    delta: 0,
+    credits: 3000,
+    ownedVehicles: ['mx5'],
+    garage: { mx5: car },
+    records: {},
+  };
+  expect(
+    readGarageMessage({ ...message, token: 'private' }, isVehicleId)
+  ).toEqual(message);
+  for (const change of [
+    { ownedVehicles: ['mx5', 'mx5'] },
+    { ownedVehicles: ['m3'] },
+    { garage: { mx5: { ...car, hp: 0 } } },
+    { garage: { mx5: { ...car, hp: 101 } } },
+    { garage: { mx5: { ...car, levels: { ...car.levels, engine: 4 } } } },
+    { garage: { mx5: { ...car, levels: {} } } },
+    { credits: -1 },
+    { delta: 1 },
+    { records: { 'bay-circuit:mx5:stock': Infinity } },
+  ])
+    expect(
+      readGarageMessage({ ...message, ...change }, isVehicleId)
+    ).toBeNull();
+});
 
 const token = '0123456789abcdef'.repeat(4);
 const records = { 'bay-circuit:mx5:stock': 123.45 };

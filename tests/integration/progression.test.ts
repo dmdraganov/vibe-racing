@@ -71,9 +71,11 @@ test('личный рекорд учитывает штраф, маршрут, �
   if (first === 'conflict') throw new Error('First attempt rejected');
   const key = recordKey('mx5', rules.routeId);
   expect(first.profile.records).toEqual({ [key]: 155.125 });
+  const tuned = raceOutcome('second', 'mx5', finish, false, null, rules, '1000000');
+  expect(tuned.setup).toBe('1000000');
   for (const change of [
     { vehicleId: '350z' },
-    { setup: 'engine-1' },
+    { setup: tuned.setup },
     { routeId: 'other' },
   ]) {
     const next = { ...solo, ...change, eventId: 'second' };
