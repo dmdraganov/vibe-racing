@@ -138,6 +138,85 @@ test('прерванная запись откатывает баланс и к�
   expect(Object.values(profile?.records ?? {})).toEqual([102]);
 });
 
+test('IndexedDB v1 переносит рекорды MX-5 NA один раз и сохраняет гараж и квитанцию', async ({
+  page,
+}) => {
+  await page.route('/seed', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+  );
+  await page.goto('/seed');
+  const outcome = raceOutcome(
+    'na',
+    'mx5',
+    {
+      status: 'finished',
+      completedLaps: 2,
+      elapsedSeconds: 100,
+      penaltySeconds: 0,
+      totalSeconds: 100,
+    },
+    false,
+    null,
+    settings.economy
+  );
+  const legacy = {
+    profileId: 'solo',
+    credits: initialCredits + outcome.delta,
+    ownedVehicles: ['mx5'],
+    garage: { mx5: { ...stockVehicle(), hp: 72 } },
+    records: {
+      'bay-circuit:mx5:stock': 100,
+      'bay-circuit:mx5:1000000': 92,
+      'hill:mx5:0100001': 85,
+      'hill:gtr:stock': 80,
+    },
+  };
+  const receipt = {
+    outcome,
+    delta: outcome.delta,
+    balance: legacy.credits,
+    newRecord: true,
+  };
+  await page.evaluate(
+    ({ legacy, receipt }) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('afterlight-solo', 1);
+        open.onupgradeneeded = () => {
+          open.result.createObjectStore('profiles').add(legacy, 'solo');
+          open.result
+            .createObjectStore('receipts')
+            .add(receipt, [receipt.outcome.eventId, 'solo']);
+        };
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          open.result.close();
+          resolve();
+        };
+      }),
+    { legacy, receipt }
+  );
+  const records = {
+    'bay-circuit:mx5-na:stock': 100,
+    'bay-circuit:mx5-na:1000000': 92,
+    'hill:mx5-na:0100001': 85,
+    'hill:gtr:stock': 80,
+  };
+  expect(await save(page, outcome)).toEqual({
+    profile: { ...legacy, records },
+    receipt,
+  });
+  const nd = {
+    ...outcome,
+    eventId: 'nd',
+    result: { ...outcome.result, elapsedSeconds: 110, totalSeconds: 110 },
+  };
+  expect(await save(page, nd)).toMatchObject({ receipt: { newRecord: true } });
+  expect((await load(page))?.records).toEqual({
+    ...records,
+    'bay-circuit:mx5:stock': 110,
+  });
+});
+
 test('гараж P1.2 получает базовые машины; прерывание и повтор не удваивают списание', async ({
   page,
 }) => {

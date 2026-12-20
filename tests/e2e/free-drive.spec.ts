@@ -7,6 +7,39 @@ test.use({
   viewport: { width: 900, height: 560 },
 });
 
+test('гараж загружает ближайший доступный LOD и повторно использует его', async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname.startsWith('/game/'),
+    (route) => route.abort()
+  );
+  const requests: string[] = [];
+  await page.route('**/assets/vehicles/370z/*.glb', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    requests.push(path);
+    return path.endsWith('lod0.glb')
+      ? route.fulfill({ status: 404 })
+      : route.continue();
+  });
+  await page.goto('/');
+  await expect(page.locator('#menu-car')).toHaveAttribute('aria-busy', 'false');
+  await page.locator('#choose-car').click();
+  await page.locator('#garage-tabs [value="shop"]').click();
+  const preview = page.locator('#garage canvas');
+  const options = page.locator('#garage-options button');
+  for (const id of ['370z', 'mx5', '370z'] as const) {
+    await options.filter({ hasText: playableVehicles[id].name }).click();
+    await expect(preview).toHaveAttribute('aria-busy', 'false');
+  }
+  // The missing LOD0 may recover. The successful LOD1 stays cached.
+  expect(requests).toEqual([
+    playableVehicles['370z'].model,
+    '/assets/vehicles/370z/370z-lod1.glb',
+    playableVehicles['370z'].model,
+  ]);
+});
+
 test('выбор машины, отмена и повторный вход без сервера', async ({ page }) => {
   test.setTimeout(60_000);
   await page.route(

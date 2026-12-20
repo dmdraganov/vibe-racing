@@ -2,6 +2,7 @@ import type { VehicleConfig } from '../types/vehicle.ts';
 
 export const nissan370z = {
   id: '370z',
+  model: '/assets/vehicles/370z/370z-lod0.glb',
   name: 'Nissan 370Z',
   class: 'B',
   drivetrain: 'RWD',

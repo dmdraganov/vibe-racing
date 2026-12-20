@@ -3,11 +3,14 @@ import type { Graphics } from '../../ui/graphics.ts';
 
 const scale = { low: 0.6, medium: 1, high: 1.5 };
 const trimRange = { low: 45, medium: 85, high: 150 };
+const carThresholds = [16, 42, 95];
 
 export class SceneDetail {
+  runningLights = 0;
   private readonly palms = new Set<Mesh>();
   private readonly trim = new Set<Mesh>();
   private carRange = trimRange.medium;
+  private carScale = scale.medium;
   private environmentScale = scale.medium;
 
   addPalm(near: Mesh, far: Mesh) {
@@ -26,7 +29,17 @@ export class SceneDetail {
     return adjusted < 65 ? 0 : adjusted < 170 ? 1 : 2;
   }
 
+  carLevel(distance: number, current: number) {
+    const range = distance / this.carScale;
+    // Keep the current level near each boundary to avoid flicker.
+    for (const [level, limit] of carThresholds.entries()) {
+      if (range < limit * (current <= level ? 1.08 : 0.92)) return level;
+    }
+    return 3;
+  }
+
   update({ environment, cars }: Graphics) {
+    this.carScale = scale[cars];
     // Each registered mesh has one distance threshold, so ordering is fixed.
     if (this.environmentScale !== scale[environment]) {
       this.environmentScale = scale[environment];

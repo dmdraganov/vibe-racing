@@ -113,9 +113,10 @@ test('при 10 HP нитро усиливает тягу, выше предел
       5
     );
   }
-  drive.restore({ ...drive.snapshot(), velocityZ: 35 });
+  const aboveLimit = mx5.topSpeed * 0.7 + 2;
+  drive.restore({ ...drive.snapshot(), velocityZ: aboveLimit });
   expect(step(drive, 1, { throttle: true }).speed).toBeCloseTo(
-    35 - (0.12 + 0.0008 * 35 ** 2) / 60,
+    aboveLimit - (0.12 + 0.0008 * aboveLimit ** 2) / 60,
     5
   );
 });
@@ -136,8 +137,7 @@ test('при 0 HP нет тяги в обе стороны и расхода н�
 test('MX-5 разгоняется, тормозит и переходит на задний ход около остановки', async () => {
   const drive = await setup();
   const accelerating = step(drive, 60, { throttle: true });
-  expect(accelerating.speed).toBeGreaterThan(4.5);
-  expect(accelerating.speed).toBeLessThan(5.2);
+  expect(accelerating.speed).toBeCloseTo(5.84, 2);
   expect(accelerating.z).toBeGreaterThan(2);
   expect(accelerating.x).toBeCloseTo(area.spawn.position[0]);
 

@@ -6,14 +6,14 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { playableVehicles, type VehicleId } from '@game/content';
-import { cabin, coupes, coupeTrim } from './coupes.ts';
+import { createVehicleLoader } from './vehicle-glb.ts';
+import { cabin, type Coupe, coupes, coupeTrim } from './coupes.ts';
 import type { SceneDetail } from './detail.ts';
 
 type Point = [number, number, number];
 const { cos, sin, PI } = Math;
 const tau = PI * 2;
 const rubber = 0x12141c;
-const leather = 0x292733;
 const alloy = 0xa5abb9;
 const axle = 1.17;
 const track = 0.722;
@@ -144,15 +144,14 @@ function stations() {
   return result.concat(1.61, 1.73, 1.83, 1.91, 1.955, 1.975);
 }
 
-function section(z: number, id: VehicleId): Point[] {
-  const profile = id === 'mx5' ? undefined : coupes[id];
+function section(z: number, id: Coupe): Point[] {
+  const profile = coupes[id];
   const distance = Math.abs(z) - axle;
   const flare = Math.exp(-((distance / 0.51) ** 2));
   const taper = Math.max(0, (Math.abs(z) - 1.48) / 0.495) ** 2;
   const nose = z > 0 ? taper : 0;
-  const width = 0.794 + 0.046 * flare - (profile?.taper ?? 0.091) * taper;
-  const deck =
-    0.764 + (profile?.belt ?? 0) - 0.025 * z - 0.145 * nose + 0.023 * taper;
+  const width = 0.794 + 0.046 * flare - profile.taper * taper;
+  const deck = 0.764 + profile.belt - 0.025 * z - 0.145 * nose + 0.023 * taper;
   const shoulder = deck + 0.084 * flare - 0.012;
   const opening = Math.abs(distance) <= 0.354001;
   const sill = opening
@@ -175,28 +174,19 @@ function section(z: number, id: VehicleId): Point[] {
   ];
 }
 
-function shell(paint: Surface, trim: Surface, id: VehicleId) {
+function shell(paint: Surface, trim: Surface, id: Coupe) {
   const slices = stations().map((z) => section(z, id));
   for (const s of [-1, 1]) {
-    const panel = (from: number, to: number, first: number, last: number) => {
-      paint.grid(
-        last - first,
-        to - from,
-        0xffffff,
-        (_, __, i, j) => {
-          const [x, y, z] = slices[from + j]![first + i]!;
-          return [s * x, y, z];
-        },
-        s < 0
-      );
-    };
-    if (id === 'mx5') {
-      const rear = slices.findIndex((row) => row[0]![2] === -0.74);
-      const front = slices.findIndex((row) => row[0]![2] === 0.38);
-      panel(0, slices.length - 1, 3, 10);
-      panel(0, rear, 0, 3);
-      panel(front, slices.length - 1, 0, 3);
-    } else panel(0, slices.length - 1, 0, 10);
+    paint.grid(
+      10,
+      slices.length - 1,
+      0xffffff,
+      (_, __, i, j) => {
+        const [x, y, z] = slices[j]![i]!;
+        return [s * x, y, z];
+      },
+      s < 0
+    );
     trim.grid(
       2,
       slices.length - 1,
@@ -281,102 +271,8 @@ function wheelGeometry(spokes: number) {
   return wheel;
 }
 
-function cockpit(paint: Surface, trim: Surface, glass: Surface) {
-  trim.oval(rubber, [0, 0.53, -0.18], [0.687, 0.092, 0.69]);
-  trim.oval(leather, [0, 0.695, 0.325], [0.662, 0.086, 0.14]);
-  trim.oval(rubber, [0, 0.761, -0.781], [0.68, 0.053, 0.155]);
-  trim.oval(leather, [0, 0.668, -0.2], [0.096, 0.065, 0.435]);
-  trim.bar(alloy, [0, 0.71, 0.036], [0, 0.8, 0.026], 0.013);
-  trim.oval(rubber, [0, 0.8, 0.026], [0.031, 0.036, 0.031], 0.9);
-  const screen = (u: number, v: number): Point => {
-    const t = 2 * u - 1;
-    return [
-      t * (0.708 - 0.12 * v),
-      0.743 + v * (0.472 - 0.036 * t * t),
-      0.488 - 0.393 * v - (0.185 - v * 0.102) * t * t,
-    ];
-  };
-  glass.grid(16, 3, 0x7bb5cc, screen);
-  for (const v of [0, 1]) {
-    for (let i = 0; i < 12; i++) {
-      trim.bar(rubber, screen(i / 12, v), screen((i + 1) / 12, v), 0.024);
-    }
-  }
-  trim.bar(rubber, [0, 1.21, 0.1], [0, 1.144, 0.07], 0.012);
-  trim.oval(rubber, [0, 1.142, 0.07], [0.108, 0.032, 0.018]);
-  trim.oval(alloy, [0, 1.142, 0.056], [0.096, 0.024, 0.007]);
-  for (const s of [-1, 1]) {
-    const edge = (s + 1) / 2;
-    trim.bar(rubber, screen(edge, 0), screen(edge, 1), 0.035);
-    trim.oval(rubber, [s * 0.651, 0.691, -0.188], [0.05, 0.073, 0.565]);
-    trim.bar(
-      rubber,
-      [s * 0.731, 0.739, 0.208],
-      [s * 0.846, 0.832, 0.182],
-      0.031
-    );
-    paint.oval(
-      0xffffff,
-      [s * 0.868, 0.845, 0.184],
-      [0.108, 0.057, 0.076],
-      0.78
-    );
-    trim.oval(0x697f99, [s * 0.868, 0.845, 0.131], [0.087, 0.043, 0.022]);
-
-    const x = s * 0.351;
-    trim.oval(leather, [x, 0.657, -0.273], [0.224, 0.06, 0.263]);
-    trim.oval(leather, [x, 0.804, -0.488], [0.211, 0.203, 0.072], 0.58, -0.21);
-    trim.oval(rubber, [x, 1.016, -0.543], [0.132, 0.127, 0.078], 0.62, -0.15);
-    trim.oval(0x3e3742, [x, 1.021, -0.604], [0.109, 0.098, 0.019], 0.64);
-    for (const side of [-1, 1]) {
-      trim.oval(
-        rubber,
-        [x + side * 0.184, 0.804, -0.448],
-        [0.051, 0.167, 0.093],
-        0.7,
-        -0.21
-      );
-      trim.bar(
-        0x636270,
-        [x + side * 0.16, 0.788, -0.707],
-        [x + side * 0.134, 1.026, -0.728],
-        0.024
-      );
-    }
-    for (let i = 0; i < 10; i++) {
-      const hoop = (a: number): Point => [
-        x + 0.134 * cos(a),
-        1.026 + 0.086 * sin(a),
-        -0.728,
-      ];
-      trim.bar(0x636270, hoop((i * PI) / 10), hoop(((i + 1) * PI) / 10), 0.024);
-    }
-  }
-  const steering = (a: number): Point => [
-    -0.351 + 0.156 * cos(a),
-    0.819 + 0.15 * sin(a),
-    0.097 + 0.049 * sin(a),
-  ];
-  for (let i = 0; i < 20; i++) {
-    trim.bar(
-      rubber,
-      steering((tau * i) / 20),
-      steering((tau * (i + 1)) / 20),
-      0.016
-    );
-    if (i % 5 === 0 && i !== 5)
-      trim.bar(
-        0x535360,
-        [-0.351, 0.819, 0.097],
-        steering((tau * i) / 20),
-        0.018
-      );
-  }
-  trim.oval(rubber, [-0.351, 0.819, 0.097], [0.064, 0.05, 0.061]);
-}
-
 function fascia(
-  id: VehicleId,
+  id: Coupe,
   paint: Surface,
   trim: Surface,
   lights: Surface,
@@ -384,7 +280,7 @@ function fascia(
 ) {
   // Rear valance, diffuser, recessed plate and ducktail.
   paint.oval(0xffffff, [0, 0.423, -1.932], [0.741, 0.185, 0.095], 0.54);
-  const belt = id === 'mx5' ? 0 : coupes[id].belt;
+  const belt = coupes[id].belt;
   paint.oval(0xffffff, [0, 0.835 + belt, -1.901], [0.665, 0.028, 0.099], 0.56);
   trim.oval(rubber, [0, 0.226, -1.94], [0.676, 0.093, 0.078]);
   for (const x of [-0.3, -0.15, 0, 0.15, 0.3]) {
@@ -421,35 +317,7 @@ function fascia(
   for (const y of [0.303, 0.361, 0.419]) {
     trim.bar(0x454451, [-0.413, y, 2.007], [0.413, y, 2.007], 0.009);
   }
-  if (id !== 'mx5') coupeTrim(id, paint, trim, lights, brakes);
-  else
-    for (const s of [-1, 1]) {
-      const x = s * 0.446;
-      trim.oval(0x370e21, [s * 0.541, 0.674, -1.977], [0.174, 0.055, 0.022]);
-      lights.oval(0xff5634, [s * 0.592, 0.677, -2], [0.105, 0.018, 0.009]);
-      trim.oval(rubber, [x, 0.673, -1.99], [0.107, 0.107, 0.032], 1);
-      trim.oval(0x701125, [x, 0.673, -2.012], [0.093, 0.093, 0.02], 1);
-      brakes.grid(
-        32,
-        1,
-        0xffffff,
-        (u, v) => {
-          const r = 0.089 - 0.033 * v;
-          return [x + r * cos(tau * u), 0.673 + r * sin(tau * u), -2.035];
-        },
-        false,
-        true
-      );
-      trim.oval(0x331328, [x, 0.673, -2.028], [0.049, 0.049, 0.009], 1);
-      trim.oval(0x9e2131, [s * 0.594, 0.346, -2.01], [0.077, 0.017, 0.016]);
-      trim.oval(rubber, [s * 0.529, 0.534, 1.974], [0.168, 0.052, 0.045], 0.84);
-      lights.oval(
-        0xffefd2,
-        [s * 0.533, 0.539, 2.007],
-        [0.131, 0.022, 0.021],
-        0.8
-      );
-    }
+  coupeTrim(id, paint, trim, lights, brakes);
   for (const s of [-1, 1]) {
     // Rolled metal exhaust tips with dark bores.
     const pipe = s * 0.488;
@@ -501,12 +369,13 @@ function contactShadow() {
 
 const movingParts = new WeakMap<
   TransformNode,
-  {
-    mesh: Mesh;
-    dim: StandardMaterial;
-    bright: StandardMaterial;
-    wheels: Mesh[];
-  }
+  | ((travel: number, braking: boolean, steering: number) => void)
+  | {
+      mesh: Mesh;
+      dim: StandardMaterial;
+      bright: StandardMaterial;
+      wheels: Mesh[];
+    }
 >();
 
 export function updateRoadster(
@@ -522,6 +391,7 @@ export function updateRoadster(
   car.rotation.y = pose.yaw;
   const parts = movingParts.get(car);
   if (!parts) return;
+  if (typeof parts === 'function') return parts(travel, braking, steering);
   const material = braking ? parts.bright : parts.dim;
   if (parts.mesh.material !== material) parts.mesh.material = material;
   for (const wheel of parts.wheels) {
@@ -533,15 +403,14 @@ export function updateRoadster(
   }
 }
 
-function bakeModel(scene: Scene, id: VehicleId) {
+function bakeModel(scene: Scene, id: Coupe) {
   const paint = new Surface();
   const trim = new Surface();
   const glass = new Surface();
   const lights = new Surface();
   const brakes = new Surface();
   shell(paint, trim, id);
-  if (id === 'mx5') cockpit(paint, trim, glass);
-  else cabin(id, paint, trim, glass);
+  cabin(id, paint, trim, glass);
   fascia(id, paint, trim, lights, brakes);
   return {
     body: paint.bake(scene),
@@ -549,7 +418,7 @@ function bakeModel(scene: Scene, id: VehicleId) {
     screen: glass.bake(scene),
     lamps: lights.bake(scene),
     tail: brakes.bake(scene),
-    wheel: wheelGeometry(id === 'mx5' ? 10 : coupes[id].spokes).bake(scene),
+    wheel: wheelGeometry(coupes[id].spokes).bake(scene),
   };
 }
 
@@ -570,9 +439,6 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
   ];
   const satin = finish('trim', '#ffffff', 0.085);
   const matte = finish('wheels', '#ffffff', 0.045);
-  const windows = finish('windscreen', '#ffffff', 0.43);
-  windows.alpha = 0.32;
-  windows.backFaceCulling = false;
   const tinted = finish('tinted glass', '#ffffff', 0.65);
   const shade = finish('contact', '#000000', 0);
   shade.disableLighting = true;
@@ -583,52 +449,83 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
   const bright = finish('braking', '#ff241c', 0.09);
   bright.emissiveColor = new Color3(1, 0.19, 0.09);
 
-  const models = new Map<VehicleId, ReturnType<typeof bakeModel>>();
+  const models = new Map<Coupe, ReturnType<typeof bakeModel>>();
   const shadow = contactShadow().bake(scene);
+  const load = createVehicleLoader(scene, detail);
 
-  return (id: string, color: number, vehicleId: VehicleId): TransformNode => {
-    let model = models.get(vehicleId);
-    if (!model) {
-      model = bakeModel(scene, vehicleId);
-      models.set(vehicleId, model);
-    }
-    const { body, details, screen, lamps, tail, wheel } = model;
-    const vehicle = playableVehicles[vehicleId].physics;
+  return (
+    id: string,
+    color: number,
+    vehicleId: VehicleId,
+    ready?: () => void
+  ): TransformNode => {
+    const config = playableVehicles[vehicleId];
     const car = new TransformNode(id, scene);
-    const widthScale = vehicle.width / 1.68;
-    const lengthScale = vehicle.length / 3.95;
-    body(car, 'body', paints[color] ?? orange);
-    const trim = details(car, 'trim', satin);
-    detail?.addTrim(trim);
-    screen(car, 'windscreen', vehicleId === 'mx5' ? windows : tinted);
-    lamps(car, 'lamps', bulbs);
-    const wheels: Mesh[] = [];
-    movingParts.set(car, {
-      mesh: tail(car, 'brakes', dim),
-      dim,
-      bright,
-      wheels,
-    });
-    shadow(car, 'contact', shade).hasVertexAlpha = true;
-    // Scale the panels before adding the hubs so longer bodies keep round tyres.
-    for (const panel of car.getChildMeshes()) {
-      panel.scaling.set(widthScale, 1, lengthScale);
-    }
-    const tyreScale = vehicleId === 'mx5' ? 1 : 1.05;
-    for (const s of [-1, 1]) {
-      for (const z of [-axle, axle]) {
-        const name = `wheel_${z > 0 ? 'f' : 'r'}${s > 0 ? 'r' : 'l'}`;
-        const hub = wheel(car, name, matte);
-        wheels.push(hub);
-        hub.scaling.set(widthScale, tyreScale, tyreScale);
-        hub.position.set(
-          s * track * widthScale,
-          radius * tyreScale,
-          z * lengthScale
-        );
-        if (s < 0) hub.rotation.y = PI;
-      }
+    const widthScale = config.physics.width / 1.68;
+    const lengthScale = config.physics.length / 3.95;
+    const contact = shadow(car, 'contact', shade);
+    contact.hasVertexAlpha = true;
+    contact.scaling.set(widthScale, 1, lengthScale);
+    if ('model' in config) {
+      contact.setEnabled(false);
+      movingParts.set(
+        car,
+        load(
+          car,
+          config.model,
+          (loaded) => {
+            contact.setEnabled(true);
+            // Keep the car visible and drivable even if every GLB request failed.
+            if (!loaded) addCoupe('gtr');
+            ready?.();
+          },
+          ready !== undefined
+        )
+      );
+    } else {
+      addCoupe(config.id);
+      ready?.();
     }
     return car;
+
+    function addCoupe(vehicleId: Coupe) {
+      let model = models.get(vehicleId);
+      if (!model) {
+        model = bakeModel(scene, vehicleId);
+        models.set(vehicleId, model);
+      }
+      const { body, details, screen, lamps, tail, wheel } = model;
+      body(car, 'body', paints[color] ?? orange);
+      const trim = details(car, 'trim', satin);
+      detail?.addTrim(trim);
+      screen(car, 'windscreen', tinted);
+      lamps(car, 'lamps', bulbs);
+      const wheels: Mesh[] = [];
+      movingParts.set(car, {
+        mesh: tail(car, 'brakes', dim),
+        dim,
+        bright,
+        wheels,
+      });
+      // Scale the panels before adding the hubs so longer bodies keep round tyres.
+      for (const panel of car.getChildMeshes()) {
+        panel.scaling.set(widthScale, 1, lengthScale);
+      }
+      const tyreScale = 1.05;
+      for (const s of [-1, 1]) {
+        for (const z of [-axle, axle]) {
+          const name = `wheel_${z > 0 ? 'f' : 'r'}${s > 0 ? 'r' : 'l'}`;
+          const hub = wheel(car, name, matte);
+          wheels.push(hub);
+          hub.scaling.set(widthScale, tyreScale, tyreScale);
+          hub.position.set(
+            s * track * widthScale,
+            radius * tyreScale,
+            z * lengthScale
+          );
+          if (s < 0) hub.rotation.y = PI;
+        }
+      }
+    }
   };
 }

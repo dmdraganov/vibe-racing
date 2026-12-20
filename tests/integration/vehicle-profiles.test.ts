@@ -50,7 +50,7 @@ function measure(drive: FreeDrive, grip: number) {
 }
 
 const targets = {
-  mx5: 9.4,
+  mx5: 6.5,
   'm3-g80': 3.9,
   '370z': 5.3,
   '911-gt3-rs-992': 3.2,

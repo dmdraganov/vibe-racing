@@ -52,11 +52,29 @@ function normalize(profile: StoredProfile | undefined): PlayerProfile {
 
 function openDatabase(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
-    const request = indexedDB.open(databaseName, 1);
+    const request = indexedDB.open(databaseName, 2);
     let blocked = false;
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(profileStore);
-      request.result.createObjectStore(receiptStore);
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion === 0) {
+        request.result.createObjectStore(profileStore);
+        request.result.createObjectStore(receiptStore);
+        return;
+      }
+      if (oldVersion !== 1 || !request.transaction) return;
+      // Only v1 records belong to the NA. The ND reuses the mx5 garage slot.
+      const profiles = request.transaction.objectStore(profileStore);
+      const read = profiles.get(profileId);
+      read.onsuccess = () => {
+        const profile: StoredProfile | undefined = read.result;
+        if (!profile) return;
+        const records = Object.fromEntries(
+          Object.entries(profile.records).map(([key, seconds]) => [
+            key.replace(/^([^:]+):mx5:/, '$1:mx5-na:'),
+            seconds,
+          ])
+        );
+        profiles.put({ ...profile, records }, profileId);
+      };
     };
     request.onerror = () => resolve(null);
     request.onblocked = () => {

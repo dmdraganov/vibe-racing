@@ -327,6 +327,9 @@ test('частичный старт, поздний вход, лимит ком�
   page,
 }) => {
   test.setTimeout(100_000);
+  await page.context().addInitScript(() => {
+    window.observeRaceRoom = (read) => (window.readRoom = read);
+  });
   await page.goto('/');
   const [code, racer, spectator, late, fifth] = await Promise.all([
     joinRoom(page, 'Хост'),
@@ -338,15 +341,18 @@ test('частичный старт, поздний вход, лимит ком�
   await joinRoom(racer, 'Гонщик', code);
   await joinRoom(spectator, 'Гость', code);
   await spectator.bringToFront();
+  const world = buildRoadWorld(
+    content.worlds['afterlight-bay'],
+    content.circuits['bay-circuit']
+  );
+  const startZ = world.gates.at(-1)!.position[2];
   await spectator.keyboard.down('ArrowUp');
-  await expect
-    .poll(
-      async () => Number(await spectator.locator('#drive-speed').textContent()),
-      {
-        timeout: 10_000,
-      }
-    )
-    .toBeGreaterThan(52);
+  // Wait for the spectator to clear the arch, independent of acceleration.
+  await spectator.waitForFunction(
+    (z) => window.readRoom().pose.z > z,
+    startZ + settings.race.activationRadius + 5,
+    { timeout: 10_000 }
+  );
   await spectator.keyboard.up('ArrowUp');
 
   await page.bringToFront();

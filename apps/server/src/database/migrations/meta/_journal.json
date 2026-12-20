@@ -29,6 +29,13 @@
       "when": 1797780046031,
       "tag": "0003_vehicle_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797794657935,
+      "tag": "0004_mx5_na_records",
+      "breakpoints": true
     }
   ]
 }

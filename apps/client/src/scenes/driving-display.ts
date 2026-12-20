@@ -6,7 +6,8 @@ import { preferences, preferencesDialog } from '../ui/preferences.ts';
 export function bindDrivingDisplay(
   engine: Engine,
   scene: Scene,
-  signal: AbortSignal
+  signal: AbortSignal,
+  playerReady: () => boolean
 ) {
   const display = createDisplay(scene);
   const counter = document.createElement('span');
@@ -17,6 +18,7 @@ export function bindDrivingDisplay(
   let next = 0;
   let start = performance.now();
   let frames = 0;
+  let started = false;
   function apply() {
     const { graphics, renderScale, showFps } = preferences;
     if (scale !== renderScale) {
@@ -49,6 +51,12 @@ export function bindDrivingDisplay(
 
   // Only throttle scene draws. Input, prediction and the simulation keep running.
   return function draw(now: number) {
+    if (!started) {
+      // Keep input and the road usable even if an asset request stalls.
+      if (now - start < 2000 && !playerReady()) return false;
+      started = true;
+      start = now;
+    }
     if (now + 1 < next) return false;
     const interval = preferences.fpsLimit ? 1000 / preferences.fpsLimit : 0;
     next = (now - next >= interval ? now : next) + interval;

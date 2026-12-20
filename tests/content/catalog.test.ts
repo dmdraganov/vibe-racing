@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import {
   content,
   defaultVehicleId,
@@ -10,6 +10,24 @@ import {
   type VehicleConfig,
 } from '@game/content';
 import { expect, test } from 'vitest';
+
+test('игровые LOD обеих машин совпадают с проверенными GLB', () => {
+  for (const id of ['mx5', '370z'] as const) {
+    const base = `/assets/vehicles/${id}/${id}`;
+    expect(playableVehicles[id].model).toBe(`${base}-lod0.glb`);
+    for (let level = 0; level < 4; level++) {
+      const path = `${base}-lod${level}.glb`;
+      const file = readFileSync(
+        new URL(`../../apps/client/public${path}`, import.meta.url)
+      );
+      expect(file.toString('ascii', 0, 4), path).toBe('glTF');
+      expect(
+        file.equals(readFileSync(new URL(`../..${path}`, import.meta.url))),
+        path
+      ).toBe(true);
+    }
+  }
+});
 
 test('ID уникальны внутри раздела и совпадают с ключами каталога', () => {
   for (const section of Object.values(content)) {

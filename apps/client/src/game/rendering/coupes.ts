@@ -1,7 +1,6 @@
-import type { VehicleId } from '@game/content';
 import type { Surface } from './roadster.ts';
 
-type Coupe = Exclude<VehicleId, 'mx5'>;
+export type Coupe = keyof typeof coupes;
 type Point = [number, number, number];
 const enamel = 0xffffff;
 const carbon = 0x191927;
@@ -18,17 +17,6 @@ export const coupes = {
     belt: 0.13,
     taper: 0.035,
     spokes: 12,
-  },
-  '370z': {
-    rear: -1.76,
-    roofBack: -0.46,
-    roofFront: 0.03,
-    front: 0.77,
-    height: 1.3,
-    halfRoof: 0.52,
-    belt: 0.085,
-    taper: 0.076,
-    spokes: 6,
   },
   '911-gt3-rs-992': {
     rear: -1.6,
@@ -52,7 +40,7 @@ export const coupes = {
     taper: 0.022,
     spokes: 8,
   },
-} satisfies Record<Coupe, object>;
+};
 
 export function cabin(
   id: Coupe,
@@ -64,7 +52,7 @@ export function cabin(
     coupes[id];
   const waist = 0.754 + belt;
   const roof = id === 'gtr' ? trim : paint;
-  const tint = id === '370z' ? 0x394765 : 0x344961;
+  const tint = 0x344961;
   // Each pair of adjacent stations shares its window and pillar edges.
   const profile = [
     [rear, waist - 0.05, 0.71],
@@ -195,15 +183,6 @@ export function coupeTrim(
           1
         );
       }
-    } else if (id === '370z') {
-      for (const offset of [0, 0.063]) {
-        brakes.bar(
-          enamel,
-          [s * (0.34 + offset), y - 0.105, -2],
-          [s * (0.612 + offset), y + 0.096, -2],
-          0.025
-        );
-      }
     } else if (id === 'm3-g80') {
       trim.oval(carbon, [x, y, -1.984], [0.218, 0.077, 0.029], 0.28);
       for (const dy of [-0.032, 0.032]) {
@@ -221,7 +200,7 @@ export function coupeTrim(
         brakes.oval(enamel, [x + dx, y, -2.018], [0.046, 0.062, 0.016], 0.75);
       }
     }
-    const rise = id === '370z' ? 0.095 : id === 'm3-g80' ? 0 : 0.04;
+    const rise = id === 'm3-g80' ? 0 : 0.04;
     const h = 0.51 + coupes[id].belt;
     lights.bar(
       0xffefd2,

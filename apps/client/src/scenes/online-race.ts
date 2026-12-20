@@ -26,6 +26,7 @@ import {
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
+import { releaseScene } from '../game/rendering/release-scene.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import {
   createPrediction,
@@ -110,7 +111,7 @@ export async function showOnlineRace(
   const nitro = screen.querySelector('meter')!;
   const events = new AbortController();
   const { signal } = events;
-  const draw = bindDrivingDisplay(engine, scene, signal);
+  const draw = bindDrivingDisplay(engine, scene, signal, render.playerReady);
   const sound = drivingAudio(audio, signal);
   let width = canvas.clientWidth;
   let height = canvas.clientHeight;
@@ -588,7 +589,7 @@ export async function showOnlineRace(
     find('pause-title').textContent = 'Пауза';
     const pause = find('pause-drive');
     pause.firstChild!.textContent = 'Пауза ';
-    engine.dispose();
+    releaseScene(scene);
     drive.dispose();
     onExit(message);
   }

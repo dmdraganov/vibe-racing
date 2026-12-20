@@ -83,11 +83,18 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     await applyMigrations();
     const history = 'SELECT * FROM __drizzle_migrations ORDER BY id';
     const before = (await database.query(history)).rows;
-    expect(before).toHaveLength(4);
+    expect(before).toHaveLength(5);
     await applyMigrations();
     expect((await database.query(history)).rows).toEqual(before);
     expect(success(await store.login()).profile.credits).toBe(3000);
   });
+
+  const archivedRecords = {
+    'bay-circuit:mx5-na:stock': 172.45,
+    'bay-circuit:gtr:stock': 153.25,
+    'bay-circuit:mx5-na:1000000': 154,
+    'hill:mx5-na:0100001': 90,
+  };
 
   async function legacyDatabase() {
     // Frozen P1.2 schema from before the migration ledger existed.
@@ -108,6 +115,8 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
       records: {
         'bay-circuit:mx5:stock': 172.45,
         'bay-circuit:gtr:stock': 153.25,
+        'bay-circuit:mx5:1000000': 154,
+        'hill:mx5:0100001': 90,
       },
     };
     const outcome = raceOutcome(172.45);
@@ -133,6 +142,7 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     const { profile: legacy, token, receipt } = await legacyDatabase();
     const profile = {
       ...legacy,
+      records: archivedRecords,
       ownedVehicles: ['mx5', '370z'],
       garage: { mx5: stockVehicle(), '370z': stockVehicle() },
     };
@@ -146,13 +156,16 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     });
     expect(await store.login(token)).toEqual({ profile, token });
     const next = success(
-      await store.settle(profile.profileId, raceOutcome(160))
+      await store.settle(profile.profileId, raceOutcome(180))
     );
+    expect(next.receipt.newRecord).toBe(true);
     expect(next.profile.credits).toBe(8500);
     expect(next.profile.records).toEqual({
       ...profile.records,
-      'bay-circuit:mx5:stock': 160,
+      'bay-circuit:mx5:stock': 180,
     });
+    await applyMigrations();
+    expect(success(await store.login(token)).profile).toEqual(next.profile);
   });
 
   test('ошибка переноса откатывает DDL, данные и историю миграций', async () => {
@@ -175,6 +188,7 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     expect(await store.login(token)).toEqual({
       profile: {
         ...profile,
+        records: archivedRecords,
         ownedVehicles: ['mx5', '370z'],
         garage: { mx5: stockVehicle(), '370z': stockVehicle() },
       },
@@ -207,8 +221,15 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
         )
       ).rows
     ).toEqual([{ old: null }]);
-    expect(await store.login(token)).toEqual({ profile: saved.profile, token });
-    expect(await store.settle(profile.profileId, outcome)).toEqual(saved);
+    const migrated = {
+      ...saved.profile,
+      records: { 'bay-circuit:mx5-na:stock': 160 },
+    };
+    expect(await store.login(token)).toEqual({ profile: migrated, token });
+    expect(await store.settle(profile.profileId, outcome)).toEqual({
+      ...saved,
+      profile: migrated,
+    });
   });
 
   test('смена ID сохраняет машины, HP, улучшения и идемпотентность, но не переносит рекорды', async () => {
@@ -238,10 +259,8 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
         { command, delta: -10000, balance: profile.credits, evacuated: false },
       ]
     );
-    // Reproduce a database immediately before the data-only migration.
-    await database.query(
-      'DELETE FROM __drizzle_migrations WHERE id = (SELECT max(id) FROM __drizzle_migrations)'
-    );
+    // Reproduce a database after 0002_garage.
+    await database.query('DELETE FROM __drizzle_migrations WHERE id > 3');
     await applyMigrations();
     await applyMigrations();
     const migrated = success(await store.login(token)).profile;

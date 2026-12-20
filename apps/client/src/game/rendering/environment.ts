@@ -175,6 +175,7 @@ export function createEnvironment(
       lastWetRoad = graphics.wetRoad;
     }
     detail.update(graphics);
+    detail.runningLights = lights;
     const player = cars[0];
     headlight.intensity = player ? lights * (4.8 + wetness * 2) : 0;
     if (player && headlight.intensity > 0) {

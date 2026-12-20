@@ -27,6 +27,7 @@ import { bindDrivingDisplay } from './driving-display.ts';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
+import { releaseScene } from '../game/rendering/release-scene.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import {
   loadLocalProfile,
@@ -114,7 +115,7 @@ export async function showFreeDrive(
   );
   const events = new AbortController();
   const { signal } = events;
-  const draw = bindDrivingDisplay(engine, scene, signal);
+  const draw = bindDrivingDisplay(engine, scene, signal, render.playerReady);
   const sound = drivingAudio(audio, signal);
   const { tickRate } = settings.physics;
   const tick = 1 / tickRate;
@@ -420,7 +421,7 @@ export async function showFreeDrive(
     }
     resize.disconnect();
     map.dispose();
-    engine.dispose();
+    releaseScene(scene);
     sim.dispose();
     void saves.finish().then((saved) => {
       refreshLocalProfile();

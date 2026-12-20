@@ -321,7 +321,7 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   }
   const results = page.getByRole('dialog', { name: 'Финиш' });
   await expect(results).toBeVisible();
-  await expect(page.locator('#results-car')).toHaveText('Mazda MX-5 NA');
+  await expect(page.locator('#results-car')).toHaveText('Mazda MX-5 ND');
   await expect(page.locator('#results-laps')).toHaveText('2/2');
   await expect(page.locator('#results-penalty')).toHaveText('+00:03.000');
   if (!lighting) {

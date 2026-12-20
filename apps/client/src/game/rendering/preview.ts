@@ -6,6 +6,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import type { VehicleId } from '@game/content';
 import { createCarFactory } from './roadster.ts';
+import { releaseScene } from './release-scene.ts';
 
 export function createPreview(canvas: HTMLCanvasElement) {
   const engine = new Engine(canvas, true, {
@@ -27,6 +28,7 @@ export function createPreview(canvas: HTMLCanvasElement) {
   let transitionStart = 0;
   let previous = 0;
   let dirty = true;
+  let loaded = false;
   const events = new AbortController();
   const { signal } = events;
   canvas.addEventListener(
@@ -56,7 +58,7 @@ export function createPreview(canvas: HTMLCanvasElement) {
   });
   resize.observe(canvas);
   engine.runRenderLoop(() => {
-    if (!car || !dirty || !scene.isReady()) return;
+    if (!car || !loaded || !dirty || !scene.isReady()) return;
     const remaining = Math.max(
       0,
       1 - (performance.now() - transitionStart) / 380
@@ -74,13 +76,18 @@ export function createPreview(canvas: HTMLCanvasElement) {
           ? performance.now()
           : 0;
       car?.dispose();
-      car = build('preview', 0, id);
+      loaded = false;
+      car = build('preview', 0, id, () => {
+        loaded = true;
+        dirty = true;
+      });
       dirty = true;
     },
     dispose() {
       events.abort();
       resize.disconnect();
-      engine.dispose();
+      car?.dispose();
+      releaseScene(scene);
     },
   };
 }

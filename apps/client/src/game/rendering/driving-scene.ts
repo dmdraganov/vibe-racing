@@ -237,10 +237,17 @@ export function createDrivingScene(
     detail
   );
 
+  let loaded = false;
+  const car = createCar(vehicleId, playerColor, vehicleId, () => {
+    loaded = true;
+  });
   return {
     engine,
     scene,
-    car: createCar(vehicleId, playerColor, vehicleId),
+    car,
+    playerReady: () =>
+      car.isDisposed() ||
+      (loaded && car.getChildMeshes().every((mesh) => mesh.isReady(true))),
     createCar,
     updateEnvironment,
     showGate(gate?: RaceGate) {
