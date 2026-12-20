@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 210" preserveAspectRatio="xMidYMin slice">
+  <defs>
+    <linearGradient id="sunset" x2="1" y2=".35">
+      <stop stop-color="#eb5083"/><stop offset="1" stop-color="#ffc778"/>
+    </linearGradient>
+    <pattern id="flag" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="rotate(-9) skewX(-20)">
+      <path d="M0 0h30v30H0zM30 30h30v30H30z" fill="#24172b"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sunset)" d="M0 0h480v210H0z"/>
+  <path fill="url(#flag)" d="M289 0h191v210H110Z"/>
+  <path fill="#fff3e6" d="M0 72 227 24 0 61zm36 31 189-39L0 99v9zm45 16 180-33-158 39z"/>
+  <g transform="translate(207 78) rotate(-12) skewX(-12)">
+    <path d="M0-46v-19m-14-1h28m18 29 12-13" stroke="#1b1428" stroke-width="10"/>
+    <circle r="49" fill="#1b1428" stroke="#fff3e6" stroke-width="5"/>
+    <circle r="38" fill="none" stroke="#ff866c" stroke-width="6" stroke-dasharray="3 7"/>
+    <path fill="#fff3e6" d="M-21 21-4-4l34-22L4 5z"/>
+    <circle r="6" fill="#ff866c"/>
+  </g>
+</svg>

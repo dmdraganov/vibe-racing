@@ -142,7 +142,9 @@ test('настройки сохраняются, каналы звука и ма
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Настройки' }).click();
-  await page.getByLabel('Низкая').check();
+  await page.getByRole('radio', { name: 'Низкая' }).check();
+  await expect(page.locator('#render-scale')).toHaveValue('100');
+  await page.getByRole('button', { name: 'Звук', exact: true }).click();
   await page.locator('#music').fill('0');
   await page.locator('#master').fill('65');
   await page.getByText('Готово').click();
@@ -153,15 +155,19 @@ test('настройки сохраняются, каналы звука и ма
       .locator('#drive-canvas')
       .evaluate((node: HTMLCanvasElement) => node.width);
   const level = () => page.evaluate(() => window.readMix());
-  await expect.poll(width).toBe(630);
+  await expect.poll(width).toBe(900);
   await expect.poll(level).toBeGreaterThan(0.005);
   await page.keyboard.press('Escape');
   await expect.poll(level).toBeLessThan(0.0001);
   await page.getByRole('button', { name: 'Настройки' }).click();
+  await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
+  await page.locator('#render-scale').fill('70');
+  await expect.poll(width).toBe(630);
+  await page.getByRole('radio', { name: 'Высокая' }).check();
+  await expect.poll(width).toBe(630);
+  await page.getByRole('button', { name: 'Звук', exact: true }).click();
   await expect(page.locator('#master')).toHaveValue('65');
   await expect(page.locator('#music')).toHaveValue('0');
-  await page.getByLabel('Высокая').check();
-  await expect.poll(width).toBe(900);
   await page.locator('#effects').fill('0');
   await page.keyboard.press('Escape');
   await expect(page.locator('#pause-menu')).toBeVisible();
@@ -169,18 +175,69 @@ test('настройки сохраняются, каналы звука и ма
   await expect.poll(level).toBeLessThan(0.0001);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Настройки' }).click();
-  await page.getByLabel('Средняя').check();
+  await page.getByRole('radio', { name: 'Средняя' }).check();
+  await expect.poll(width).toBe(630);
+  await page.locator('#render-scale').fill('85');
   await expect.poll(width).toBe(765);
+  await expect(page.locator('#resolution')).toContainText('765 × 476');
+  await page.locator('#fps-limit').selectOption('30');
+  await page.locator('#show-fps').check();
+  await expect(page.locator('#fps-counter')).toHaveText(/\d+ FPS/);
+  await page.getByRole('button', { name: 'Звук', exact: true }).click();
   await page.locator('#music').fill('80');
   await page.getByText('Готово').click();
   await page.locator('#resume-drive').click();
   await expect.poll(level).toBeGreaterThan(0.005);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Настройки' }).click();
+  await page.getByRole('button', { name: 'Звук', exact: true }).click();
   await page.getByLabel('Без звука').check();
   await page.getByText('Готово').click();
   await page.locator('#resume-drive').click();
   await expect.poll(level).toBeLessThan(0.0001);
+});
+
+test('старый профиль получает 100%, ручная графика и масштаб сохраняются независимо', async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname.startsWith('/game/'),
+    (route) => route.abort()
+  );
+  await page.goto('/');
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'afterlight.preferences',
+      '{"quality":"low","master":46}'
+    )
+  );
+  await page.reload();
+  const open = page.getByRole('button', { name: 'Настройки' });
+  const scale = page.locator('#render-scale');
+  const cars = page.locator('#graphics-cars');
+  await open.click();
+  await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
+  await expect(scale).toHaveValue('100');
+  await scale.fill('125');
+  await cars.selectOption('high');
+  await page.locator('#fps-limit').selectOption('30');
+  await page.locator('#show-fps').check();
+  await page.reload();
+  await open.click();
+  await expect(page.locator('#quality-summary')).toContainText(
+    'Пользовательские'
+  );
+  await expect(scale).toHaveValue('125');
+  await expect(cars).toHaveValue('high');
+  await expect(page.locator('#graphics-shadows')).toHaveValue('off');
+  await page.getByRole('radio', { name: 'Средняя' }).check();
+  await expect(cars).toHaveValue('medium');
+  await expect(scale).toHaveValue('125');
+  await expect(page.locator('#fps-limit')).toHaveValue('30');
+  await expect(page.locator('#show-fps')).toBeChecked();
+  await page.locator('#reset-graphics').click();
+  await expect(scale).toHaveValue('100');
+  await expect(page.locator('#master')).toHaveValue('46');
 });
 
 declare global {

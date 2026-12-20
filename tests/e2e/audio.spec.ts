@@ -15,6 +15,7 @@ test('звуки машины и гонки различимы в выходно
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Настройки' }).click();
+  await page.getByRole('button', { name: 'Звук', exact: true }).click();
   await page.locator('#music').fill('0');
   await page.getByText('Готово').click();
   const measurements = await page.evaluate(async (path) => {

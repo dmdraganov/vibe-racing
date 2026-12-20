@@ -5,6 +5,7 @@ import { bindGarage } from './ui/garage.ts';
 import { refreshLocalProfile, setProfileVehicle } from './ui/profile.ts';
 import { validPlayerName } from '@game/protocol';
 import './style.css';
+import './menus.css';
 
 const status = document.querySelector<HTMLOutputElement>('#lobby-status')!;
 const menu = document.querySelector<HTMLElement>('#main-menu')!;
@@ -18,7 +19,33 @@ const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
 const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
 bindPreferences();
-const selectedVehicle = bindGarage(setProfileVehicle);
+const canvas = menu.querySelector('canvas')!;
+let preview:
+  | ReturnType<typeof import('./game/rendering/preview.ts').createPreview>
+  | undefined;
+const selectedVehicle = bindGarage((id) => {
+  setProfileVehicle(id);
+  preview?.show(id);
+});
+async function updatePreview() {
+  if (menu.hidden) {
+    preview?.dispose();
+    preview = undefined;
+    return;
+  }
+  try {
+    const { createPreview } = await import('./game/rendering/preview.ts');
+    if (menu.hidden || preview) return;
+    canvas.hidden = false;
+    preview = createPreview(canvas);
+    preview.show(selectedVehicle());
+  } catch (error) {
+    // Keep navigation and settings available without WebGL.
+    console.warn('Предпросмотр автомобиля недоступен', error);
+    canvas.hidden = true;
+  }
+}
+void updatePreview();
 setProfileVehicle(selectedVehicle());
 refreshLocalProfile();
 
@@ -46,24 +73,27 @@ async function enterDrive(
   mode: 'practice' | 'time-trial',
   button: HTMLButtonElement
 ) {
-  const label = button.textContent;
+  const title = button.querySelector('span')!;
+  const label = title.textContent;
   const audio = openAudio();
   errorMessage.hidden = true;
   setBusy(true);
-  button.textContent = 'Загрузка…';
+  title.textContent = 'Загрузка…';
 
   function showMenu() {
     void audio?.close();
     drive.hidden = true;
     menu.hidden = false;
+    void updatePreview();
     setBusy(false);
-    button.textContent = label;
+    title.textContent = label;
     button.focus();
   }
 
   try {
     const { showFreeDrive } = await import('./scenes/free-drive.ts');
     menu.hidden = true;
+    void updatePreview();
     drive.hidden = false;
     await showFreeDrive(drive, mode, selectedVehicle(), showMenu, audio);
   } catch (error) {
@@ -106,6 +136,7 @@ online.addEventListener('submit', async (event) => {
     void audio?.close();
     drive.hidden = true;
     menu.hidden = false;
+    void updatePreview();
     setBusy(false);
     showOnlineMessage(message);
     button?.focus();
@@ -121,6 +152,7 @@ online.addEventListener('submit', async (event) => {
     }
     joinCode.value = room.roomId;
     menu.hidden = true;
+    void updatePreview();
     drive.hidden = false;
     await showOnlineRace(drive, room, vehicleId, back, audio);
   } catch (error) {

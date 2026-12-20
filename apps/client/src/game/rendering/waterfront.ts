@@ -6,6 +6,7 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import type { Position } from '@game/content';
 import type { RoadWorld } from '@game/core';
 import type { PlaceBox } from './bay-environment.ts';
+import type { SceneDetail } from './detail.ts';
 
 const tau = Math.PI * 2;
 const ivory = 0xffebce;
@@ -404,7 +405,8 @@ export function addWaterfront(
   scene: Scene,
   world: RoadWorld,
   box: PlaceBox,
-  material: (name: string, color: string, shine?: number) => StandardMaterial
+  material: (name: string, color: string, shine?: number) => StandardMaterial,
+  detail: SceneDetail
 ) {
   const stone = material('waterfront masonry', '#ffffff');
   const foliage = material('palm foliage', '#ffffff');
@@ -435,7 +437,7 @@ export function addWaterfront(
     batch.commit(scene, `${district} service backdrop`, stone);
     const near = leaves.commit(scene, 'service palms', foliage);
     const far = distant.commit(scene, 'distant service palms', foliage);
-    if (near && far) near.addLODLevel(125, far);
+    if (near && far) detail.addPalm(near, far);
   }
   const [axis] = world.route.at(0).position;
   const west = axis - world.area.roadWidth / 2;
@@ -482,6 +484,6 @@ export function addWaterfront(
     batch.commit(scene, `waterfront ${start}`, stone);
     const near = leaves.commit(scene, `canopy ${start}`, foliage);
     const far = distant.commit(scene, `distant canopy ${start}`, foliage);
-    if (near && far) near.addLODLevel(125, far);
+    if (near && far) detail.addPalm(near, far);
   }
 }

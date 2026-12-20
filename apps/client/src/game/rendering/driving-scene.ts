@@ -13,6 +13,7 @@ import { addBayEnvironment } from './bay-environment.ts';
 import { addServices } from './services.ts';
 import { roadSurface } from './bay-surfaces.ts';
 import { createEnvironment } from './environment.ts';
+import { SceneDetail } from './detail.ts';
 import type { LampPost } from './projected-shadows.ts';
 
 export function createDrivingScene(
@@ -22,7 +23,7 @@ export function createDrivingScene(
   playerColor = 0
 ) {
   const { area } = world;
-  const engine = new Engine(canvas, true);
+  const engine = new Engine(canvas, false);
   const scene = new Scene(engine);
   scene.fogMode = Scene.FOGMODE_LINEAR;
 
@@ -184,8 +185,9 @@ export function createDrivingScene(
 
   const gateMarker = new TransformNode('active checkpoint', scene);
   gateMarker.setEnabled(false);
-  addBayEnvironment(scene, world, box, material);
-  addServices(scene, world, box, material);
+  const detail = new SceneDetail();
+  addBayEnvironment(scene, world, box, material, detail);
+  addServices(scene, world, box, material, detail);
   const active = material('active gate', '#76ffed');
   active.disableLighting = true;
   active.emissiveColor = Color3.FromHexString('#76ffed');
@@ -225,13 +227,14 @@ export function createDrivingScene(
     mesh.freezeWorldMatrix();
   }
 
-  const createCar = createCarFactory(scene);
+  const createCar = createCarFactory(scene, detail);
   const updateEnvironment = createEnvironment(
     scene,
     asphalt,
     paint,
     stripe,
-    posts
+    posts,
+    detail
   );
 
   return {

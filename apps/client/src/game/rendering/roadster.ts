@@ -7,6 +7,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { playableVehicles, type VehicleId } from '@game/content';
 import { cabin, coupes, coupeTrim } from './coupes.ts';
+import type { SceneDetail } from './detail.ts';
 
 type Point = [number, number, number];
 const { cos, sin, PI } = Math;
@@ -552,7 +553,7 @@ function bakeModel(scene: Scene, id: VehicleId) {
   };
 }
 
-export function createCarFactory(scene: Scene) {
+export function createCarFactory(scene: Scene, detail?: SceneDetail) {
   function finish(name: string, color: string, gloss: number) {
     const material = new StandardMaterial(name, scene);
     material.diffuseColor = Color3.FromHexString(color);
@@ -597,7 +598,8 @@ export function createCarFactory(scene: Scene) {
     const widthScale = vehicle.width / 1.68;
     const lengthScale = vehicle.length / 3.95;
     body(car, 'body', paints[color] ?? orange);
-    details(car, 'trim', satin);
+    const trim = details(car, 'trim', satin);
+    detail?.addTrim(trim);
     screen(car, 'windscreen', vehicleId === 'mx5' ? windows : tinted);
     lamps(car, 'lamps', bulbs);
     const wheels: Mesh[] = [];

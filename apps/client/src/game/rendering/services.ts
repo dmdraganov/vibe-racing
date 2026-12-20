@@ -5,6 +5,7 @@ import type { DistrictId, Position } from '@game/content';
 import type { RoadWorld } from '@game/core';
 import type { Finish, PlaceBox } from './bay-environment.ts';
 import { serviceConcrete, surface } from './bay-surfaces.ts';
+import type { SceneDetail } from './detail.ts';
 
 const colors = {
   coast: '#299eaa',
@@ -38,7 +39,8 @@ export function addServices(
   scene: Scene,
   world: RoadWorld,
   box: PlaceBox,
-  material: Finish
+  material: Finish,
+  detail: SceneDetail
 ) {
   const slab = material('service concrete', '#9d9792', 0.06);
   slab.diffuseTexture = serviceConcrete(scene);
@@ -226,7 +228,7 @@ export function addServices(
   });
   void import('./workshop.ts')
     .then(({ loadWorkshops }) =>
-      loadWorkshops(scene, sites, world.serviceModels)
+      loadWorkshops(scene, sites, world.serviceModels, detail)
     )
     .catch(() => {
       if (!scene.isDisposed)

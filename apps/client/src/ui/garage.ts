@@ -193,19 +193,29 @@ function openGarage(
     dialog.querySelector('#garage-description')!.textContent = tuningCar
       ? ''
       : descriptions[current];
+    const fleet = Object.values(playableVehicles);
     const specs = tuningCar
       ? comparison(current, levels, category, price !== undefined)
       : ([
-          ['Масса', `${physics.mass} кг`],
-          ['Мощность', `${horsepower} л. с.`],
+          [
+            'Масса',
+            `${physics.mass} кг`,
+            physics.mass / Math.max(...fleet.map((car) => car.physics.mass)),
+          ],
+          [
+            'Мощность',
+            `${horsepower} л. с.`,
+            horsepower / Math.max(...fleet.map((car) => car.horsepower)),
+          ],
           ['Привод', drivetrain === 'AWD' ? 'Полный' : 'Задний'],
           [
             'Сцепление',
             physics.grip.toLocaleString('ru', { minimumFractionDigits: 2 }),
+            physics.grip / Math.max(...fleet.map((car) => car.physics.grip)),
           ],
         ] as const);
     dialog.querySelector('#garage-specs')!.replaceChildren(
-      ...specs.map(([name, value]) => {
+      ...specs.map(([name, value, fraction]) => {
         const group = document.createElement('div');
         const term = document.createElement('dt');
         const detail = document.createElement('dd');
@@ -213,6 +223,10 @@ function openGarage(
         detail.textContent = value;
         if (value.includes('→')) detail.className = 'garage-gain';
         group.append(term, detail);
+        if (fraction !== undefined) {
+          group.style.setProperty('--fill', `${Math.min(fraction, 1) * 100}%`);
+          group.className = 'spec-bar';
+        }
         return group;
       })
     );

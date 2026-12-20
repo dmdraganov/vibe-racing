@@ -4,6 +4,7 @@ import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import type { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
+import type { SceneDetail } from './detail.ts';
 
 interface Site {
   root: TransformNode;
@@ -14,7 +15,8 @@ interface Site {
 export async function loadWorkshops(
   scene: Scene,
   sites: Site[],
-  paths: readonly string[]
+  paths: readonly string[],
+  detail: SceneDetail
 ) {
   if (scene.isDisposed) return;
   const levels = sites.map(() => new Map<number, TransformNode>());
@@ -28,7 +30,7 @@ export async function loadWorkshops(
       );
       const models = levels[index]!;
       const best =
-        models.get(distance < 65 ? 0 : distance < 170 ? 1 : 2) ??
+        models.get(detail.workshopLevel(distance)) ??
         models.get(1) ??
         models.get(2) ??
         models.get(0);

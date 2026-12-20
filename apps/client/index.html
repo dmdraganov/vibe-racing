@@ -8,10 +8,18 @@
   <body>
     <main>
       <section id="main-menu" class="main-menu">
-        <h1>AFTERLIGHT <span>STREET RACING</span></h1>
+        <div class="bay-art" aria-hidden="true"></div>
+        <header class="menu-top">
+          <h1>AFTERLIGHT <span>STREET RACING</span></h1>
+          <output id="lobby-status">Подключение к лобби…</output>
+        </header>
+        <div class="hero">
+          <div class="wordmark" aria-hidden="true">AFTERLIGHT</div>
+          <canvas id="menu-car" aria-hidden="true"></canvas>
+        </div>
         <div class="menu-garage">
           <button id="choose-car" type="button" aria-haspopup="dialog">
-            <strong id="selected-car"></strong> Гараж
+            <strong id="selected-car"></strong> <span>Гараж ↗</span>
           </button>
           <section
             id="local-profile"
@@ -39,33 +47,46 @@
             </div>
           </section>
         </div>
-        <div class="game-modes">
-          <button id="time-trial" class="primary" type="button">
-            Заезд на время
-          </button>
-          <button id="play" type="button">Свободная езда</button>
+        <div class="mode-deck">
+          <div class="game-modes">
+            <button id="time-trial" class="primary" type="button">
+              <small aria-hidden="true"
+                >Bay Circuit &nbsp; / &nbsp; 02 круга</small
+              >
+              <span>Заезд на время</span>
+            </button>
+            <button id="play" type="button">
+              <small aria-hidden="true">Afterlight Bay</small>
+              <span>Свободная езда</span>
+            </button>
+          </div>
+          <form id="online-form" class="online-form" aria-label="Онлайн">
+            <h2>Онлайн <small>до 4 игроков</small></h2>
+            <label for="online-name">Имя игрока</label>
+            <input
+              id="online-name"
+              placeholder="Имя игрока"
+              type="text"
+              autocomplete="nickname"
+              required
+            />
+            <button type="submit" id="create-room">Создать комнату</button>
+            <label for="join-code">Код комнаты</label>
+            <input
+              id="join-code"
+              placeholder="Код комнаты"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="submit" id="join-room">Войти</button>
+            <output id="online-status" hidden></output>
+          </form>
         </div>
-        <form id="online-form" class="online-form" aria-label="Онлайн">
-          <label for="online-name">Имя игрока</label>
-          <input
-            id="online-name"
-            type="text"
-            autocomplete="nickname"
-            required
-          />
-          <button type="submit" id="create-room">Создать комнату</button>
-          <label for="join-code">Код комнаты</label>
-          <input
-            id="join-code"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="submit" id="join-room">Войти</button>
-          <output id="online-status" hidden></output>
-        </form>
         <div class="menu-footer">
-          <output id="lobby-status">Подключение к лобби…</output>
+          <span aria-hidden="true"
+            ><kbd>Tab</kbd> Выбор　<kbd>Enter</kbd> Открыть</span
+          >
           <button type="button" aria-controls="preferences">Настройки</button>
         </div>
         <p id="drive-error" role="alert" hidden>
@@ -93,7 +114,7 @@
               </div>
             </div>
             <div id="garage-upgrades" role="group" aria-label="Улучшения"></div>
-            <div aria-live="polite">
+            <div class="garage-info" aria-live="polite">
               <strong id="garage-vehicle"></strong>
               <p id="garage-description"></p>
               <dl id="garage-specs"></dl>
@@ -102,7 +123,11 @@
             <div id="garage-status" role="status"></div>
             <footer>
               <button value="cancel">Отмена</button>
-              <button type="button" id="garage-purchase" class="primary"></button>
+              <button
+                type="button"
+                id="garage-purchase"
+                class="primary"
+              ></button>
               <button value="select" class="primary">Выбрать</button>
             </footer>
           </fieldset>
@@ -137,7 +162,9 @@
             <div class="timing">
               <time id="race-time">00:00.000</time>
               <span>Ворота <b id="race-gates"></b></span>
-              <span class="penalty" hidden>Штраф <b id="race-penalty"></b></span>
+              <span class="penalty" hidden
+                >Штраф <b id="race-penalty"></b
+              ></span>
             </div>
           </section>
           <button type="button" id="pause-drive">Пауза <kbd>Esc</kbd></button>
@@ -200,29 +227,51 @@
             <svg viewBox="0 0 240 240" aria-hidden="true" class="dial">
               <defs>
                 <linearGradient id="sunset">
-                  <stop stop-color="#ffc778"/>
-                  <stop offset=".55" stop-color="#ff866c"/>
-                  <stop offset="1" stop-color="#ed518a"/>
+                  <stop stop-color="#ffc778" />
+                  <stop offset=".55" stop-color="#ff866c" />
+                  <stop offset="1" stop-color="#ed518a" />
                 </linearGradient>
               </defs>
               <g fill="none" stroke-width="5">
-                <path d="M47.88 192.12 A102 102 0 1 1 192.12 192.12" stroke="#fff3e65c"/>
-                <path id="speed-arc" d="M47.88 192.12 A102 102 0 1 1 192.12 192.12" stroke="url(#sunset)" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
-                <path d="M35.94 190.71 A110 110 0 1 1 204.06 190.71" stroke="#ffffff42" stroke-width="2"/>
-                <path id="boost-arc" d="M35.94 190.71 A110 110 0 1 1 204.06 190.71" pathLength="100" stroke-dasharray="100" stroke="currentColor"/>
+                <path
+                  d="M47.88 192.12 A102 102 0 1 1 192.12 192.12"
+                  stroke="#fff3e65c"
+                />
+                <path
+                  id="speed-arc"
+                  d="M47.88 192.12 A102 102 0 1 1 192.12 192.12"
+                  stroke="url(#sunset)"
+                  pathLength="100"
+                  stroke-dasharray="100"
+                  stroke-dashoffset="100"
+                />
+                <path
+                  d="M35.94 190.71 A110 110 0 1 1 204.06 190.71"
+                  stroke="#ffffff42"
+                  stroke-width="2"
+                />
+                <path
+                  id="boost-arc"
+                  d="M35.94 190.71 A110 110 0 1 1 204.06 190.71"
+                  pathLength="100"
+                  stroke-dasharray="100"
+                  stroke="currentColor"
+                />
               </g>
               <g id="dial-ticks"></g>
-              <path id="speed-needle" d="M115 20 L120 4 L125 20 L120 35 Z" fill="#ff866c"/>
-              <path d="M106 204h28" stroke="#ffc778" stroke-width="3"/>
-              <path d="M109 209h22" stroke="#ff866c" stroke-width="3"/>
-              <path d="M112 214h16" stroke="#ed518a" stroke-width="3"/>
+              <path
+                id="speed-needle"
+                d="M115 20 L120 4 L125 20 L120 35 Z"
+                fill="#ff866c"
+              />
+              <path d="M106 204h28" stroke="#ffc778" stroke-width="3" />
+              <path d="M109 209h22" stroke="#ff866c" stroke-width="3" />
+              <path d="M112 214h16" stroke="#ed518a" stroke-width="3" />
             </svg>
             <div class="speed">
               <span id="drive-speed">0</span> <span>км/ч</span>
             </div>
-            <label for="nitro"
-              >Нитро <b id="nitro-percent">100%</b></label
-            >
+            <label for="nitro">Нитро <b id="nitro-percent">100%</b></label>
             <meter id="nitro" min="0" max="100" value="100"></meter>
             <span class="health">HP <b id="drive-hp">100</b></span>
           </div>
@@ -258,7 +307,9 @@
           <button class="primary" type="button" id="resume-drive" autofocus>
             Продолжить
           </button>
-          <button type="button" id="network-garage" hidden>Сетевой гараж</button>
+          <button type="button" id="network-garage" hidden>
+            Сетевой гараж
+          </button>
           <button type="button" id="abandon-race" hidden>
             Отказаться от заезда
           </button>
@@ -365,47 +416,113 @@
       <dialog id="preferences" aria-labelledby="preferences-title">
         <form method="dialog">
           <h2 id="preferences-title">Настройки</h2>
-          <fieldset>
-            <legend>Графика</legend>
-            <div class="quality">
-              <label
-                ><input type="radio" name="quality" value="low" />Низкая</label
-              >
-              <label
-                ><input
-                  type="radio"
-                  name="quality"
-                  value="medium"
-                />Средняя</label
-              >
-              <label
-                ><input
-                  type="radio"
-                  name="quality"
-                  value="high"
-                />Высокая</label
-              >
-            </div>
-            <p id="quality-summary"></p>
-          </fieldset>
-          <fieldset>
-            <legend>Звук</legend>
-            <div class="volumes">
-              <label for="master">Общая</label>
-              <input type="range" id="master" min="0" max="100" />
-              <output for="master"></output>
-              <label for="effects">Эффекты</label>
-              <input type="range" id="effects" min="0" max="100" />
-              <output for="effects"></output>
-              <label for="music">Музыка</label>
-              <input type="range" id="music" min="0" max="100" />
-              <output for="music"></output>
-            </div>
-            <label class="mute"
-              ><input id="muted" type="checkbox" /> Без звука</label
+          <div class="settings-tabs">
+            <button
+              type="button"
+              aria-controls="graphics-panel"
+              aria-pressed="true"
             >
-          </fieldset>
-          <button class="primary">Готово</button>
+              Графика
+            </button>
+            <button
+              type="button"
+              aria-controls="audio-panel"
+              aria-pressed="false"
+            >
+              Звук
+            </button>
+          </div>
+          <div class="settings-body">
+            <section id="graphics-panel">
+              <fieldset>
+                <legend>Экран</legend>
+                <div class="scale-row">
+                  <label for="render-scale">Масштаб рендера</label>
+                  <input
+                    type="range"
+                    id="render-scale"
+                    min="50"
+                    max="150"
+                    step="5"
+                  />
+                  <output for="render-scale"></output>
+                </div>
+                <p id="resolution"></p>
+                <div class="display-row">
+                  <label
+                    >Лимит FPS
+                    <select id="fps-limit"></select
+                  ></label>
+                  <label
+                    ><input type="checkbox" id="show-fps" /> Счётчик FPS</label
+                  >
+                  <label
+                    ><input type="checkbox" id="fullscreen" /> На весь
+                    экран</label
+                  >
+                </div>
+                <p role="status" id="screen-error"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Профиль графики</legend>
+                <div class="quality">
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="low"
+                    />Низкая</label
+                  >
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="medium"
+                    />Средняя</label
+                  >
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="high"
+                    />Высокая</label
+                  >
+                </div>
+                <p id="quality-summary" role="status"></p>
+                <div class="graphics-options" id="detail-options"></div>
+                <p id="display-support" role="status"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Эффекты</legend>
+                <div class="graphics-options" id="effect-options"></div>
+              </fieldset>
+            </section>
+            <fieldset id="audio-panel" hidden>
+              <legend>Звук</legend>
+              <div class="volumes">
+                <label for="master">Общая</label>
+                <input type="range" id="master" min="0" max="100" />
+                <output for="master"></output>
+                <label for="effects">Эффекты</label>
+                <input type="range" id="effects" min="0" max="100" />
+                <output for="effects"></output>
+                <label for="music">Музыка</label>
+                <input type="range" id="music" min="0" max="100" />
+                <output for="music"></output>
+              </div>
+              <label class="mute"
+                ><input id="muted" type="checkbox" /> Без звука</label
+              >
+            </fieldset>
+          </div>
+          <aside class="setting-info">
+            <h3>Описание</h3>
+            <p id="setting-hint"></p>
+          </aside>
+          <footer>
+            <button type="button" id="reset-graphics">Сбросить графику</button>
+            <button class="primary">Готово</button>
+          </footer>
         </form>
       </dialog>
     </main>
