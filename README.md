@@ -2,6 +2,18 @@
 
 Браузерные 3D-гонки до четырёх игроков. [Концепция](docs/CONCEPT.md) · [Прогресс](docs/PROGRESS.md) · [План](docs/PLAN.md) · [Правила](docs/GDD.md) · [Баланс](docs/BALANCE.md) · [Графика](docs/ART_DIRECTION.md) · [Архитектура](docs/ARCHITECTURE.md)
 
+## Клонирование
+
+Установи [Git LFS](https://git-lfs.com/) и выполни:
+
+```sh
+git lfs install
+git clone -b work https://github.com/dmdraganov/vibe-racing.git
+cd vibe-racing
+```
+
+Для уже склонированного проекта выполни в корне `git lfs install --local`, затем `git lfs pull`. При автоматической сборке загрузи объекты LFS до сборки клиента или Docker-образа. Список ресурсов проверь командой `git lfs ls-files`.
+
 ## Запуск
 
 Node.js 24. В корне выполни `npm ci`, затем `npm run dev`. Открой [localhost:5173](http://localhost:5173). Сервер — `:2567`; другой `PORT` задай в `.env` по образцу `.env.example`. Без БД работают одиночная игра, лобби и комнаты без сохранения сетевого прогресса.

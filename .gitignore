@@ -12,3 +12,9 @@ test-results/
 .idea/
 .serena/
 .obsidian
+
+# Local 3D work files
+*.blend[0-9]*
+assets/**/.cache/
+assets/**/.tmp/
+assets/vehicles/**/*.png

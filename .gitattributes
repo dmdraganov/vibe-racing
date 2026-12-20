@@ -1,1 +1,12 @@
 apps/server/src/database/migrations/*.sql text eol=lf
+
+# Models and textures
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.fbx filter=lfs diff=lfs merge=lfs -text
+*.blend filter=lfs diff=lfs merge=lfs -text
+*.ktx2 filter=lfs diff=lfs merge=lfs -text
+*.hdr filter=lfs diff=lfs merge=lfs -text
+*.exr filter=lfs diff=lfs merge=lfs -text
+
+# Small workshop models already stored in Git
+apps/client/public/assets/tracks/afterlight-bay/props/service-lod[012].glb !filter !diff !merge -text
