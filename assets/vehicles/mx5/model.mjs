@@ -2,7 +2,6 @@
 import { generate, tiles } from './textures.mjs';
 import { bake } from './cavities.mjs';
 import fs from 'node:fs';
-import { geometryWriter, adaptiveRows } from '../geometry.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
@@ -115,16 +114,7 @@ function node(name, translation = O, parent = -1) {
   return current;
 }
 const body = node('body');
-function surface(
-  m,
-  n,
-  k,
-  fn,
-  hint,
-  wrap = false,
-  loop = false,
-  adaptive = false
-) {
+function surface(m, n, k, fn, hint, wrap = false, loop = false) {
   const set = parts.get(current);
   if (!set.has(m)) set.set(m, { p: [], norm: [], idx: [], uv: [], tan: [] });
   let { p, norm, idx } = set.get(m),
@@ -186,13 +176,10 @@ function surface(
     if (dot(normal, add(norm[a], add(norm[b], norm[c]))) < 0) idx.push(a, c, b);
     else idx.push(a, b, c);
   }
-  const rows = adaptive
-    ? adaptiveRows(mesh, base, n + 1, k)
-    : seq(k, (_, j) => j);
-  for (let j = 1; j < rows.length; j++)
+  for (let j = 0; j < k; j++)
     for (let i = 0; i < n; i++) {
-      let a = base + rows[j - 1] * (n + 1) + i,
-        b = base + rows[j] * (n + 1) + i;
+      let a = base + j * (n + 1) + i,
+        b = a + n + 1;
       tri(a, a + 1, b);
       tri(b, a + 1, b + 1);
     }
@@ -218,8 +205,6 @@ function oval(m, o, r, e = 0.55, n = 16, k = 8, tilt = 0) {
   );
 }
 function tube(m, path, r, k = 16, n = 7, axis = null, closed = false) {
-  if (r <= 0.003) n = min(n, 5);
-  else if (r <= 0.006) n = min(n, 6);
   let f = typeof path === 'function' ? path : (t) => curve(path, t);
   let ref =
     axis ||
@@ -244,8 +229,7 @@ function tube(m, path, r, k = 16, n = 7, axis = null, closed = false) {
     },
     (p, u, v) => sub(p, f(v)),
     true,
-    closed,
-    true
+    closed
   );
 }
 const ring = (m, o, w, h, r, n = 32) =>
@@ -323,7 +307,7 @@ const rimZ = [-1.95, -1.537, -0.773, -0.6, 0.36, 0.773, 1.537, 1.95];
 for (let i = 0; i < rimZ.length - 1; i++) {
   let a = rimZ[i],
     b = rimZ[i + 1],
-    n = [18, 36, 7, 22, 12, 36, 14][i];
+    n = [18, 56, 10, 26, 15, 56, 18][i];
   const z = (u) => mix(a, b, i === 1 || i === 5 ? 0.5 - 0.5 * C(PI * u) : u);
   for (let s of sides) {
     // Open cockpit bounded by front cowl and rear tonneau
@@ -332,11 +316,11 @@ for (let i = 0; i < rimZ.length - 1; i++) {
     surface(
       paint,
       n,
-      inside ? 8 : i === 0 ? 18 : 16,
+      18,
       (u, v) => deck(z(u), s * mix(inside ? opening(u) : 0, 1, v)),
       Y
     );
-    surface(paint, n, 22, (u, v) => side(z(u), v, s), mul(X, s));
+    surface(paint, n, 26, (u, v) => side(z(u), v, s), mul(X, s));
     if (inside) {
       let f = (u) => deck(z(u), s * opening(u));
       tube(trim, f, 0.016, n, 8, X);
@@ -388,16 +372,7 @@ function fascia(s, t, v) {
   pt[2] = mix(pt[2], p[2], sat((A(t) - 0.77) / 0.23) ** 2);
   return pt;
 }
-surface(
-  paint,
-  80,
-  32,
-  (u, v) => fascia(-1, 2 * u - 1, v),
-  mul(Z, -1),
-  false,
-  false,
-  true
-);
+surface(paint, 80, 32, (u, v) => fascia(-1, 2 * u - 1, v), mul(Z, -1));
 tube(
   carbon,
   (t) => face(-1, 0.777 * (2 * t - 1), 0.18, 0.032),
@@ -423,11 +398,11 @@ function duct(s, outer, inner, origin, depth) {
         s * mix(outer[j][0], outer[j][2], t),
         mix(outer[j][1], outer[j][3], t)
       );
-    const n = j % 2 === 0 ? 18 : 12;
+    const n = j % 2 === 0 ? 24 : 16;
     surface(
       paint,
       n,
-      7,
+      10,
       (u, v) => {
         const p = blend(rimAt(u, 0), boundary(u), v);
         const q = boundary(u);
@@ -442,14 +417,14 @@ function duct(s, outer, inner, origin, depth) {
     surface(
       black,
       n,
-      2,
+      4,
       (u, v) => rimAt(u, 0.105 * v),
       (p) => [s * origin[0] - p[0], origin[1] - p[1], 0.032]
     );
     surface(
       black,
       n,
-      2,
+      5,
       (u, v) => blend(rimAt(u, 0.105), [s * origin[0], origin[1], 1.763], v),
       Z
     );
@@ -574,14 +549,14 @@ surface(
 surface(
   carbon,
   72,
-  2,
+  6,
   (u, v) => blend(lip(2 * u - 1), [0.833 * (2 * u - 1), 0.124, 1.558], v),
   Y
 );
 surface(
   carbon,
   72,
-  1,
+  3,
   (u, v) => add(lip(2 * u - 1), [0, -0.021 * v, -0.005 * v]),
   Z
 );
@@ -590,8 +565,8 @@ tube(rim, (t) => lip(2 * t - 1), 0.003, 72, 6, Y);
 for (let s of sides) {
   surface(
     paint,
-    24,
-    6,
+    32,
+    8,
     (u, v) => {
       const t = 0.522 + 0.449 * u;
       const p = blend(
@@ -611,8 +586,8 @@ function panel(m, s, path, d, lip = 0, border = trim) {
   let center = mul(path.reduce(add, [0, 0]), 1 / path.length);
   surface(
     m,
-    path.length * 4,
-    5,
+    path.length * 5,
+    9,
     (u, v) => face(s, ...blend(center, p(u), v), d),
     mul(Z, s),
     true
@@ -631,7 +606,7 @@ function panel(m, s, path, d, lip = 0, border = trim) {
 function blade(m, y, w, d, h) {
   surface(
     m,
-    m === black ? 12 : 20,
+    42,
     6,
     (u, v) => {
       let t = 2 * u - 1;
@@ -881,25 +856,25 @@ for (let s of sides) {
         f = sat((deck(z, 1)[1] - h) / (deck(z, 1)[1] - arch(z)));
       return [s * (side(z, f, 1)[0] - 0.001 + 0.045 * (1 - v ** 1.65)), h, z];
     };
-    surface(paint, 48, 6, arc, mul(X, s));
+    surface(paint, 56, 9, arc, mul(X, s));
     tube(paint, (t) => arc(t, 0), 0.008, 52, 7, X);
     surface(
       black,
-      48,
-      1,
+      56,
+      3,
       (u, v) => add(arc(u, 0), [-s * 0.29 * v, 0, 0]),
       (p, u) => [0, 0.328 - p[1], a - p[2]]
     );
     surface(
       black,
-      48,
+      52,
       1,
       (u, v) =>
         blend(add(arc(u, 0), [-s * 0.29, 0, 0]), [s * 0.57, 0.208, a], v),
       mul(X, s)
     );
     for (let j = 0; j < 9; j++)
-      oval(metal, arc((j + 0.45) / 9, 0.75), [0.005, 0.006, 0.006], 1, 6, 4);
+      oval(metal, arc((j + 0.45) / 9, 0.75), [0.005, 0.006, 0.006], 1, 8, 4);
   }
 
   // Stepped carbon rocker with a blade running up into the rear arch.
@@ -923,7 +898,7 @@ for (let s of sides) {
     return [s * (x + 0.011 * (2 * u - 1) ** 4), y, z];
   };
   for (let i = 0; i < 8; i++)
-    surface(i < 2 ? paint : carbon, 20, 1, (u, v) => skirt(u, (i + v) / 8), [
+    surface(i < 2 ? paint : carbon, 26, 2, (u, v) => skirt(u, (i + v) / 8), [
       s,
       i < 5 ? 1 : -1,
       0,
@@ -1023,18 +998,11 @@ for (let s of sides) {
       [x + b * 0.168, 0.762, -0.505],
       [0.052, 0.224, 0.082],
       0.59,
-      12,
-      8,
+      14,
+      10,
       0.23
     );
-    oval(
-      trim,
-      [x + b * 0.171, 0.586, -0.301],
-      [0.049, 0.066, 0.235],
-      0.52,
-      12,
-      6
-    );
+    oval(trim, [x + b * 0.171, 0.586, -0.301], [0.049, 0.066, 0.235], 0.52);
     tube(
       red,
       [
@@ -1246,7 +1214,7 @@ for (let s of sides) {
 }
 surface(
   carbon,
-  24,
+  36,
   22,
   (u, v) => {
     let t = 2 * u - 1;
@@ -1299,7 +1267,7 @@ for (let s of sides)
     );
     oval(red, [s * 0.064, 0, -0.139], [0.032, 0.111, 0.048], 0.49);
     node('wheel_' + (f > 0 ? 'f' : 'r') + (s > 0 ? 'r' : 'l'), O, steer);
-    function wheel(m, profile, n = 48) {
+    function wheel(m, profile, n = 56) {
       for (let i = 1; i < profile.length; i++) {
         let a = profile[i - 1],
           b = profile[i];
@@ -1353,7 +1321,7 @@ for (let s of sides)
       for (let b of sides) {
         surface(
           black,
-          3,
+          4,
           1,
           (u, v) => {
             let a = ((i + 0.28 * u) / 56) * T + 0.008 * v;
@@ -1467,7 +1435,7 @@ for (let s of sides)
       surface(
         rim,
         10,
-        5,
+        7,
         (u, v) => {
           let r = 0.041 + 0.196 * v,
             w = 0.018 - 0.006 * S(v * PI),
@@ -1488,8 +1456,8 @@ for (let s of sides)
         rub,
         (t) => [s * (0.122 + (0.002 * a) / 2), r * C(T * t), r * S(T * t)],
         0.0024,
-        48,
-        4,
+        52,
+        5,
         X
       );
     }
@@ -1585,7 +1553,48 @@ mats[paint].extensions = {
 };
 bake(parts, nodes, glass);
 // Pack indexed primitives by material
-const writer = geometryWriter();
+let chunks = [],
+  size = 0,
+  accessors = [],
+  bufferViews = [];
+function pack(data, index = false) {
+  let b = Buffer.from(
+    (index ? new Uint16Array(data) : new Float32Array(data.flat())).buffer
+  );
+  let bufferView =
+    bufferViews.push({
+      buffer: 0,
+      byteOffset: size,
+      byteLength: b.length,
+      target: index ? 34963 : 34962,
+    }) - 1;
+  size += b.length;
+  chunks.push(b);
+  if (size % 4) {
+    chunks.push(Buffer.alloc(2));
+    size += 2;
+  }
+  let meta = {};
+  if (!index) {
+    meta.min = data[0].map(() => Infinity);
+    meta.max = mul(meta.min, -1);
+    for (let p of data)
+      p.forEach((v, i) => {
+        if (!Number.isFinite(v)) throw Error('nonfinite');
+        meta.min[i] = min(meta.min[i], v);
+        meta.max[i] = max(meta.max[i], v);
+      });
+  }
+  return (
+    accessors.push({
+      bufferView,
+      type: index ? 'SCALAR' : 'VEC' + data[0].length,
+      componentType: index ? 5123 : 5126,
+      count: data.length,
+      ...meta,
+    }) - 1
+  );
+}
 for (let [id, map] of parts) {
   if (!map.size) continue;
   if (nodes[id].name.startsWith('wheel_r')) {
@@ -1595,12 +1604,41 @@ for (let [id, map] of parts) {
     continue;
   }
   let primitives = [];
-  for (let [material, mesh] of map) {
-    primitives.push(
-      textured.has(material)
-        ? writer.primitive(material, mesh, mesh.uv, mesh.tan)
-        : writer.primitive(material, mesh)
-    );
+  for (let [material, { p, norm, idx, uv, tan }] of map) {
+    if (p.length > 65535) throw Error('primitive too large');
+    let attributes = { POSITION: pack(p), NORMAL: pack(norm) };
+    let ao = map.get(material).ao;
+    if (ao) {
+      const rgba = Buffer.alloc(ao.length * 4);
+      ao.forEach((value, i) => {
+        rgba.fill(Math.round(value * 255), i * 4, i * 4 + 3);
+        rgba[i * 4 + 3] = 255;
+      });
+      const bufferView =
+        bufferViews.push({
+          buffer: 0,
+          byteOffset: size,
+          byteLength: rgba.length,
+          target: 34962,
+        }) - 1;
+      chunks.push(rgba);
+      size += rgba.length;
+      attributes.COLOR_0 =
+        accessors.push({
+          bufferView,
+          type: 'VEC4',
+          componentType: 5121,
+          normalized: true,
+          count: ao.length,
+        }) - 1;
+    }
+    if (textured.has(material)) {
+      if (uv.length !== p.length || tan.length !== p.length)
+        throw Error('Missing UV ' + material);
+      attributes.TEXCOORD_0 = pack(uv);
+      attributes.TANGENT = pack(tan);
+    }
+    primitives.push({ material, attributes, indices: pack(idx, true) });
   }
   nodes[id].mesh = meshes.push({ name: nodes[id].name, primitives }) - 1;
 }
@@ -1611,7 +1649,12 @@ for (let [id, key] of textured) {
     key
   ).map((b, i) => {
     let name = key + '_' + ['albedo', 'roughness', 'normal'][i];
-    const bufferView = writer.append(b);
+    let bufferView =
+      bufferViews.push({ buffer: 0, byteOffset: size, byteLength: b.length }) -
+      1;
+    let pad = (4 - (b.length % 4)) % 4;
+    chunks.push(b, Buffer.alloc(pad));
+    size += b.length + pad;
     let source = images.push({ name, bufferView, mimeType: 'image/png' }) - 1;
     return { index: textures.push({ name, source, sampler: 0 }) - 1 };
   });
@@ -1640,7 +1683,6 @@ for (let [id, key] of textured) {
   });
   m.normalTexture = normalTexture;
 }
-const { chunks, size, accessors, bufferViews } = writer;
 let doc = {
   images,
   textures,

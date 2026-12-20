@@ -1,36 +1,3 @@
-// Keep complete rows so the seam and the cross-section stay intact. Test
-// every original sample against the chord, including the shading normals.
-export function adaptiveRows({ p, norm }, base, stride, count) {
-  const rows = [0];
-  function split(a, b) {
-    let worst = 1;
-    let cut;
-    for (let j = a + 1; j < b; j++) {
-      const t = (j - a) / (b - a);
-      for (let i = base; i < base + stride; i++) {
-        const error = (values) => {
-          const x = values[i + a * stride];
-          const y = values[i + b * stride];
-          const z = values[i + j * stride];
-          return Math.hypot(...z.map((v, k) => v - x[k] - (y[k] - x[k]) * t));
-        };
-        // 0.35 mm in model space and about two degrees in normal direction.
-        const score = Math.max(error(p) / 0.00035, error(norm) / 0.035);
-        if (score > worst) {
-          worst = score;
-          cut = j;
-        }
-      }
-    }
-    if (cut !== undefined) {
-      split(a, cut);
-      split(cut, b);
-    } else rows.push(b);
-  }
-  split(0, count);
-  return rows;
-}
-
 // Compact after all deformations and cavity shading. Only identical exported
 // vertices within a material can share an index, including UV and tangent seams.
 export function geometryWriter() {

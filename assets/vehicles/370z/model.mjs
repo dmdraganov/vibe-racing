@@ -1,6 +1,5 @@
 // Run from the repository root with node assets/vehicles/370z/model.mjs
 import fs from 'node:fs';
-import { geometryWriter, adaptiveRows } from '../geometry.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
@@ -95,16 +94,7 @@ function node(name, translation = O, parent = -1) {
   return current;
 }
 const body = node('body');
-function surface(
-  m,
-  n,
-  k,
-  fn,
-  hint,
-  wrap = false,
-  loop = false,
-  adaptive = false
-) {
+function surface(m, n, k, fn, hint, wrap = false, loop = false) {
   const set = parts.get(current);
   if (!set.has(m)) set.set(m, { p: [], norm: [], idx: [] });
   let { p, norm, idx } = set.get(m),
@@ -133,13 +123,10 @@ function surface(
     if (dot(normal, add(norm[a], add(norm[b], norm[c]))) < 0) idx.push(a, c, b);
     else idx.push(a, b, c);
   }
-  const rows = adaptive
-    ? adaptiveRows(set.get(m), base, n + 1, k)
-    : seq(k, (_, j) => j);
-  for (let j = 1; j < rows.length; j++)
+  for (let j = 0; j < k; j++)
     for (let i = 0; i < n; i++) {
-      let a = base + rows[j - 1] * (n + 1) + i,
-        b = base + rows[j] * (n + 1) + i;
+      let a = base + j * (n + 1) + i,
+        b = a + n + 1;
       tri(a, a + 1, b);
       tri(b, a + 1, b + 1);
     }
@@ -165,8 +152,6 @@ function oval(m, o, r, e = 0.55, n = 16, k = 8, tilt = 0) {
   );
 }
 function tube(m, path, r, k = 16, n = 7, axis = null, closed = false) {
-  if (r <= 0.003 && m !== trim) n = min(n, 5);
-  else if (r <= 0.006) n = min(n, 6);
   let f = typeof path === 'function' ? path : (t) => curve(path, t);
   let ref =
     axis ||
@@ -191,8 +176,7 @@ function tube(m, path, r, k = 16, n = 7, axis = null, closed = false) {
     },
     (p, u, v) => sub(p, f(v)),
     true,
-    closed,
-    true
+    closed
   );
 }
 const ring = (m, o, w, h, r, n = 32) =>
@@ -297,16 +281,16 @@ function side(z, v, s) {
 for (let s of sides) {
   let zs = [-end, -1.665, -0.885, 0.885, 1.665, end];
   for (let i = 0; i < 5; i++) {
-    let n = [16, 40, 32, 40, 16][i],
+    let n = [24, 64, 48, 64, 24][i],
       z = (u) => mix(zs[i], zs[i + 1], i % 2 ? 0.5 - 0.5 * C(PI * u) : u);
-    surface(paint, n, 18, (u, v) => deck(z(u), s * v), Y);
-    surface(paint, n, 16, (u, v) => side(z(u), v, s), mul(X, s));
+    surface(paint, n, 23, (u, v) => deck(z(u), s * v), Y);
+    surface(paint, n, 19, (u, v) => side(z(u), v, s), mul(X, s));
     if (i % 2) {
       let lip = (u) => side(z(u), 1, s);
       surface(
         trim,
         n,
-        1,
+        3,
         (u, v) => add(lip(u), [-s * 0.31 * v, 0, 0]),
         (p) => [0, 0.34 - p[1], sign(p[2]) * 1.275 - p[2]]
       );
@@ -346,16 +330,11 @@ function roof(z, t) {
   return [edge * t, y, z];
 }
 for (let s of sides)
-  surface(
-    paint,
-    47,
-    50,
-    (u, v) => roof(mix(-1.83, 0.975, u), s * v),
-    [s, 1, 0],
-    false,
-    false,
-    true
-  );
+  surface(paint, 94, 50, (u, v) => roof(mix(-1.83, 0.975, u), s * v), [
+    s,
+    1,
+    0,
+  ]);
 function patch(m, fn, n, k, h, border = 0) {
   surface(m, n, k, fn, h);
   if (border)
@@ -374,7 +353,7 @@ for (let s of sides) {
     );
     return add(roof(z, s * a), [s * 0.006, 0.004, 0]);
   };
-  patch(glass, window, 36, 12, [s, 1, 0], 0.007);
+  patch(glass, window, 52, 16, [s, 1, 0], 0.007);
   surface(
     carbon,
     6,
@@ -451,8 +430,7 @@ for (let s of sides) {
       [0, 0.0025, 0]
     );
   };
-  // The front glass is separated from the curved roof by only 2.5 mm.
-  patch(glass, screen, s > 0 ? 48 : 36, s > 0 ? 25 : 18, [0, 1, s], 0.0026);
+  patch(glass, screen, 48, 25, [0, 1, s], 0.0026);
   if (s > 0)
     for (let i of [0, 1])
       tube(
@@ -486,7 +464,7 @@ function duct(s, points, depth, lip, material = carbon) {
   const f = (i, u) => blend(points[i], points[(i + 1) % count], u);
   for (let i = 0; i < count; i++) {
     let n =
-      Math.ceil(Math.hypot(...sub(points[i], points[(i + 1) % count])) * 26) +
+      Math.ceil(Math.hypot(...sub(points[i], points[(i + 1) % count])) * 42) +
       1;
     let section = (u, scale, d) => face(s, ...blend(middle, f(i, u), scale), d);
     for (let [m, a, b, c, d] of [
@@ -532,8 +510,8 @@ for (let s of sides) {
         let p = deck(z, b * t);
         return outer(t, mix(p[1], base(t), v), 0.009 * S(PI * v) + 0.002 * v);
       },
-      36,
-      9,
+      44,
+      12,
       mul(Z, s)
     );
     // Radiator backing and side returns
@@ -552,8 +530,8 @@ for (let s of sides) {
     strip(
       black,
       (t, v) => outer(t, mix(base(t), sill(z), v), -0.111),
-      24,
-      3,
+      36,
+      4,
       mul(Z, s)
     );
     strip(
@@ -695,8 +673,8 @@ for (let s of sides) {
   for (let i = 0; i <= 6; i++) {
     let t = i / 6,
       o = P(0.683 + 0.031 * S(PI * t), 0.17 + 0.212 * t, 0.052);
-    oval(chrome, o, [0.011, 0.011, 0.006], 1, 8, 4);
-    oval(light, add(o, [0, 0, 0.005]), [0.007, 0.007, 0.004], 1, 8, 4);
+    oval(chrome, o, [0.011, 0.011, 0.006], 1, 10, 6);
+    oval(light, add(o, [0, 0, 0.005]), [0.007, 0.007, 0.004], 1, 10, 6);
   }
   line(light, [0.512, 0.127, 0.046], [0.688, 0.144, 0.046], 0.005);
   for (let i = 0; i < 9; i++)
@@ -718,12 +696,12 @@ for (let s of sides) {
         y + 0.019 * sat((u - 0.51) / 0.09) + 0.055 * u ** 18 - thick * v,
         d - 0.011 * v - 0.084 * u ** 9
       );
-    strip(m, lip, 40, 1);
+    strip(m, lip, 56, 2);
     strip(
       m,
       (u, v) => add(lip(u, 0), [0, 0.011 * v, -v * (0.121 + 0.28 * u ** 6)]),
-      40,
-      2,
+      56,
+      4,
       Y
     );
   }
@@ -735,8 +713,8 @@ for (let s of sides) {
         0.116 + 0.038 * u + j * 0.034 + 0.012 * v,
         2.018 - 0.174 * u - 0.126 * v,
       ],
-      4,
-      1,
+      12,
+      3,
       Y
     );
   // Rear diffuser with two exhaust recesses
@@ -878,7 +856,7 @@ for (let s of sides) {
     add(deck(z, (s * x) / (0.967 * dims(z)[0])), [0, d, 0]);
   let bonnet = (u, v, d = 0.004) =>
     top(mix(0.86, 2.079, u), v * (0.69 - 0.207 * u ** 1.69), d);
-  strip(hood, bonnet, 40, 22, Y);
+  strip(hood, bonnet, 60, 32, Y);
   tube(black, (t) => bonnet(t, 1, 0.005), 0.004, 55, 6, X);
   tube(black, (t) => bonnet(1, t, 0.005), 0.004, 30, 6, Z);
   for (let [x, w, z, n] of [
@@ -887,7 +865,7 @@ for (let s of sides) {
   ]) {
     let vent = (u, v, d) =>
       top(z + 0.387 * u, x - 0.081 * u + (v - 0.5) * w * (1 - 0.19 * u), d);
-    strip(black, (u, v) => vent(u, v, 0.006), 12, 6, Y);
+    strip(black, (u, v) => vent(u, v, 0.006), 16, 10, Y);
     for (let i of [0, 1]) tube(rim, (t) => vent(t, i, 0.01), 0.005, 14, 5, X);
     for (let i = 0; i < n; i++) {
       let fn = (u, v) =>
@@ -896,7 +874,7 @@ for (let s of sides) {
           v,
           0.008 + 0.012 * u * S(PI * v) ** 0.36
         );
-      strip(hood, fn, 4, 10, Y);
+      strip(hood, fn, 6, 16, Y);
       tube(trim, (t) => fn(1, t), 0.004, 15, 5, Z);
     }
   }
@@ -951,7 +929,7 @@ for (let s of sides) {
       [lens, 0.68, 0.49, 0.011, 0.015],
       [rim, 0.49, 0, 0.015, 0.019],
     ]) {
-      strip(m, (u, v) => p(u * T, mix(r1, r2, v), mix(d, e, v)), 28, 2, Y);
+      strip(m, (u, v) => p(u * T, mix(r1, r2, v), mix(d, e, v)), 36, 3, Y);
     }
     tube(chrome, (t) => p(T * t, 0.69, 0.015), 0.0028, 32, 5, Y);
     tube(lens, (t) => p(PI * t, 0.395, 0.017), 0.003, 18, 6, Y);
@@ -967,7 +945,7 @@ for (let s of sides) {
       );
     return face(-1, s * x, y, d);
   };
-  strip(tail, lamp, 32, 6, [0, 0, -1]);
+  strip(tail, lamp, 32, 12, [0, 0, -1]);
   tube(carbon, (t) => lamp(t, 0, 0.016), 0.006, 28, 6, Z);
   tube(stop, (t) => lamp(t, 0.19, 0.021), 0.009, 30, 6, Y);
   for (let i = 0; i < 9; i++)
@@ -1006,7 +984,7 @@ for (let s of sides) {
       mix(0.496 + 0.338 * u - 0.047 * u * u, 0.726 + 0.066 * u, v),
       d
     );
-  strip(tail, wrap, 30, 9, Y);
+  strip(tail, wrap, 38, 12, Y);
   strip(
     tail,
     (u, v) => blend(lamp(0.24 + 0.66 * u, 1), wrap(0, u), v),
@@ -1048,7 +1026,7 @@ strip(
       -1.917 + 0.114 * a * a + 0.104 * C(v * T),
     ];
   },
-  24,
+  56,
   22,
   (p, u, v) => [0, S(v * T), C(v * T)]
 );
@@ -1345,7 +1323,7 @@ for (let s of sides)
     );
     oval(red, [s * 0.064, 0, -0.139], [0.032, 0.111, 0.048], 0.49);
     node('wheel_' + (f > 0 ? 'f' : 'r') + (s > 0 ? 'r' : 'l'), O, steer);
-    function wheel(m, profile, n = 48) {
+    function wheel(m, profile, n = 56) {
       for (let i = 1; i < profile.length; i++) {
         let a = profile[i - 1],
           b = profile[i];
@@ -1393,7 +1371,7 @@ for (let s of sides)
       for (let b of sides) {
         surface(
           black,
-          3,
+          4,
           1,
           (u, v) => {
             let a = ((i + 0.28 * u) / 56) * T + 0.008 * v;
@@ -1490,8 +1468,8 @@ for (let s of sides)
         rub,
         (t) => [s * (0.122 + (0.002 * a) / 2), r * C(T * t), r * S(T * t)],
         0.0024,
-        48,
-        4,
+        52,
+        5,
         X
       );
     }
@@ -1601,7 +1579,44 @@ mats[paint].extensions = {
   },
 };
 // Pack indexed primitives by material
-const writer = geometryWriter();
+let chunks = [],
+  size = 0,
+  accessors = [],
+  bufferViews = [];
+function pack(data, index = false) {
+  let b = Buffer.from(
+    (index ? new Uint32Array(data) : new Float32Array(data.flat())).buffer
+  );
+  let bufferView =
+    bufferViews.push({
+      buffer: 0,
+      byteOffset: size,
+      byteLength: b.length,
+      target: index ? 34963 : 34962,
+    }) - 1;
+  size += b.length;
+  chunks.push(b);
+  let meta = {};
+  if (!index) {
+    meta.min = data[0].map(() => Infinity);
+    meta.max = mul(meta.min, -1);
+    for (let p of data)
+      p.forEach((v, i) => {
+        if (!Number.isFinite(v)) throw Error('nonfinite');
+        meta.min[i] = min(meta.min[i], v);
+        meta.max[i] = max(meta.max[i], v);
+      });
+  }
+  return (
+    accessors.push({
+      bufferView,
+      type: index ? 'SCALAR' : data[0].length === 2 ? 'VEC2' : 'VEC3',
+      componentType: index ? 5125 : 5126,
+      count: data.length,
+      ...meta,
+    }) - 1
+  );
+}
 // Periodic, embedded material maps. Each tile covers a known area in metres.
 import { deflateSync, crc32 } from 'node:zlib';
 const images = [],
@@ -1642,7 +1657,15 @@ function tile(material, period, pixel) {
       chunk('IDAT', deflateSync(buf)),
       chunk('IEND', Buffer.alloc(0)),
     ]);
-    const bufferView = writer.append(bytes);
+    let bufferView =
+      bufferViews.push({
+        buffer: 0,
+        byteOffset: size,
+        byteLength: bytes.length,
+      }) - 1;
+    let pad = (4 - (bytes.length % 4)) % 4;
+    chunks.push(bytes, Buffer.alloc(pad));
+    size += bytes.length + pad;
     let source =
       images.push({
         name: mats[material].name + ' ' + label,
@@ -1701,13 +1724,14 @@ for (let [id, map] of parts) {
     continue;
   }
   let primitives = [];
-  for (let [material, mesh] of map) {
-    const uv = uvs.has(material) ? mesh.p.map(uvs.get(material)) : undefined;
-    primitives.push(writer.primitive(material, mesh, uv));
+  for (let [material, { p, norm, idx }] of map) {
+    let attributes = { POSITION: pack(p), NORMAL: pack(norm) };
+    if (uvs.has(material))
+      attributes.TEXCOORD_0 = pack(p.map(uvs.get(material)));
+    primitives.push({ material, attributes, indices: pack(idx, true) });
   }
   nodes[id].mesh = meshes.push({ name: nodes[id].name, primitives }) - 1;
 }
-const { chunks, size, accessors, bufferViews } = writer;
 let doc = {
   extensionsUsed: ['KHR_materials_clearcoat'],
   asset: { version: '2.0', generator: 'AFTERLIGHT / 370Z Z34' },
