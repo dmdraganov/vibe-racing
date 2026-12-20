@@ -95,8 +95,106 @@ output {
 }
 
 #preferences {
-  width: min(25rem, 80vw);
+  width: min(42rem, 94vw);
+  box-sizing: border-box;
+  padding: clamp(0.8rem, 3vw, 1.5rem);
   border-top: 3px solid #ff866c;
+}
+
+#preferences form {
+  display: flex;
+  flex-direction: column;
+  max-height: 83svh;
+}
+
+.settings-tabs,
+#preferences footer,
+.display-row,
+.scale-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.settings-tabs button[aria-pressed='true'] {
+  color: #76ffed;
+  background: #203639;
+  border-color: currentColor;
+}
+
+.settings-body {
+  overflow: auto;
+  margin: 1rem -0.3rem 0;
+  padding: 0.3rem;
+  scrollbar-color: #8794ab66 transparent;
+}
+
+.display-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.scale-row input {
+  min-width: 3rem;
+  flex: 1;
+}
+
+.scale-row output {
+  min-width: 3em;
+  text-align: right;
+  color: #76ffed;
+}
+
+.graphics-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.75rem;
+}
+
+.graphics-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+#preferences select {
+  color: inherit;
+  background: #161a29;
+  border: 1px solid #8794ab88;
+  border-radius: 0.3rem;
+  font: inherit;
+  padding: 0.45rem;
+  cursor: pointer;
+}
+
+.graphics-options select {
+  width: 7.4rem;
+}
+
+#preferences p {
+  margin: 0.45rem 0 0.8rem;
+  color: #c3c4d2;
+  font-size: 0.85rem;
+}
+
+#preferences p:empty {
+  display: none;
+}
+
+#fps-counter {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.5rem;
+  padding: 0.1rem 0.35rem;
+  color: #76ffed;
+  background: #101321cc;
+  font: bold 0.8rem monospace;
+  pointer-events: none;
+  z-index: 3;
 }
 
 #preferences fieldset {
@@ -155,12 +253,6 @@ output {
 .quality label:focus-within {
   outline: 2px solid #fff3e6;
   outline-offset: 2px;
-}
-
-#quality-summary {
-  margin: 0.5rem 0 0;
-  color: #c3c4d2;
-  font-size: 0.8rem;
 }
 
 .volumes {

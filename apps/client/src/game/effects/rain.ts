@@ -2,6 +2,9 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import type { Scene } from '@babylonjs/core/scene.js';
+import type { Graphics } from '../../ui/graphics.ts';
+
+const density = { off: 0, low: 0.22, medium: 0.55, high: 1 };
 
 export type WeatherCar = {
   x: number;
@@ -49,7 +52,7 @@ export function createRain(scene: Scene) {
       attribute vec2 uv;
       uniform mat4 view, projection;
       uniform vec3 eye;
-      uniform float time, density, wet, downpour;
+      uniform float time, density, spray, smoke, wet, downpour;
       uniform vec4 cars[4];
       uniform float speeds[4];
       uniform float slips[4];
@@ -59,10 +62,14 @@ export function createRain(scene: Scene) {
         float id = floor(position.z);
         float seed = fract(position.z);
         corner = uv;
-        if (seed >= density) { gl_Position=vec4(2.,2.,2.,1.); return; }
+        opacity=0.;
         vec3 p;
         vec2 size;
         if (id < 0.) {
+          if (seed >= density || wet <= 0.) {
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
           vec3 volume=vec3(40.,12.,40.);
           vec3 origin=vec3(position.x,fract(seed*37.),position.y)*volume + vec3(2.,-19.,0.)*time;
           p=eye + mod(origin-eye+volume*.5,volume)-volume*.5;
@@ -74,6 +81,12 @@ export function createRain(scene: Scene) {
           vec4 car=cars[index];
           float speed=speeds[index];
           float drift=slips[index];
+          float mist=seed < spray ? wet : 0.;
+          float dust=seed < smoke ? (1.-wet)*smoothstep(.4,1.,drift) : 0.;
+          if (mist+dust <= 0. || abs(speed) <= .6) {
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+          }
           float force=smoothstep(.6,24.,abs(speed));
           float age=fract(time*(3.1+.6*position.x)+position.y);
           vec2 dir=vec2(sin(car.w),cos(car.w))*sign(speed);
@@ -83,7 +96,9 @@ export function createRain(scene: Scene) {
                 -dir*(1.22+age*(.5+min(abs(speed)*.13,5.)));
           p.y+=.08+age*(1.-age)*(.4+2.*fract(position.x*2.))*force;
           size=vec2(.045+.24*age,.028+.11*age)*force;
-          opacity=(.37+.21*drift)*(1.-age)*wet*force;
+          p.y+=dust*age*.45;
+          size+=vec2(.34,.26)*dust*age*force;
+          opacity=((.37+.21*drift)*mist+.18*dust)*(1.-age)*force;
         }
         vec4 v=view*vec4(p,1.);
         v.xy+=uv*size;
@@ -106,6 +121,8 @@ export function createRain(scene: Scene) {
         'time',
         'eye',
         'density',
+        'spray',
+        'smoke',
         'wet',
         'downpour',
         'cars',
@@ -125,14 +142,19 @@ export function createRain(scene: Scene) {
   return (
     dt: number,
     wet: number,
-    density: number,
+    graphics: Graphics,
     cars: readonly WeatherCar[],
-    downpour: number
+    downpour: number,
+    showParticles: boolean
   ) => {
     const camera = scene.activeCamera;
-    mesh.setEnabled(wet > 0 && !!camera);
-    if (!camera || wet <= 0) return;
+    const smoke = density[graphics.particles];
+    if (!camera || !showParticles || (wet <= 0 && !smoke)) {
+      mesh.setEnabled(false);
+      return;
+    }
     time += dt;
+    let active = wet > 0;
     for (let i = 0; i < 4; i++) {
       const car = cars[i];
       speeds[i] = 0;
@@ -145,17 +167,22 @@ export function createRain(scene: Scene) {
         1,
         Math.abs(car.velocityX * cos - car.velocityZ * sin) / 8
       );
+      if (slips[i]! > 0.4 && car.speed > 0.6) active = true;
       poses[i * 4] = car.x;
       poses[i * 4 + 1] = car.y;
       poses[i * 4 + 2] = car.z;
       poses[i * 4 + 3] = car.yaw;
     }
+    mesh.setEnabled(active);
+    if (!active) return;
     material
       .setVector3('eye', camera.position)
       .setFloat('time', time)
       .setFloat('wet', wet)
       .setFloat('downpour', downpour)
-      .setFloat('density', density)
+      .setFloat('density', density[graphics.rain])
+      .setFloat('spray', density[graphics.spray])
+      .setFloat('smoke', smoke)
       .setArray4('cars', poses)
       .setFloats('slips', slips)
       .setFloats('speeds', speeds);

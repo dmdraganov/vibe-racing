@@ -22,11 +22,8 @@ import {
   type RaceResult,
 } from '@game/core';
 import { drivingAudio } from '../game/audio/driving-audio.ts';
-import {
-  applyQuality,
-  preferences,
-  preferencesDialog,
-} from '../ui/preferences.ts';
+import { preferences, preferencesDialog } from '../ui/preferences.ts';
+import { bindDrivingDisplay } from './driving-display.ts';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
@@ -117,7 +114,7 @@ export async function showFreeDrive(
   );
   const events = new AbortController();
   const { signal } = events;
-  applyQuality(engine, signal);
+  const draw = bindDrivingDisplay(engine, scene, signal);
   const sound = drivingAudio(audio, signal);
   const { tickRate } = settings.physics;
   const tick = 1 / tickRate;
@@ -378,7 +375,7 @@ export async function showFreeDrive(
         ? { clouds: 0, downpour: 0, storm: 0, lightning: 0, ...preview }
         : environment,
       paused || state.phase === 'results' ? 0 : dt,
-      preferences.quality,
+      preferences.graphics,
       [pose],
       preview?.particles
     );
@@ -400,7 +397,7 @@ export async function showFreeDrive(
       }
     }
     if (import.meta.env.DEV && window.skipReplayRender) return;
-    scene.render();
+    draw(performance.now());
   }
 
   const resize = new ResizeObserver(() => engine.resize());

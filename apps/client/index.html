@@ -365,47 +365,109 @@
       <dialog id="preferences" aria-labelledby="preferences-title">
         <form method="dialog">
           <h2 id="preferences-title">Настройки</h2>
-          <fieldset>
-            <legend>Графика</legend>
-            <div class="quality">
-              <label
-                ><input type="radio" name="quality" value="low" />Низкая</label
-              >
-              <label
-                ><input
-                  type="radio"
-                  name="quality"
-                  value="medium"
-                />Средняя</label
-              >
-              <label
-                ><input
-                  type="radio"
-                  name="quality"
-                  value="high"
-                />Высокая</label
-              >
-            </div>
-            <p id="quality-summary"></p>
-          </fieldset>
-          <fieldset>
-            <legend>Звук</legend>
-            <div class="volumes">
-              <label for="master">Общая</label>
-              <input type="range" id="master" min="0" max="100" />
-              <output for="master"></output>
-              <label for="effects">Эффекты</label>
-              <input type="range" id="effects" min="0" max="100" />
-              <output for="effects"></output>
-              <label for="music">Музыка</label>
-              <input type="range" id="music" min="0" max="100" />
-              <output for="music"></output>
-            </div>
-            <label class="mute"
-              ><input id="muted" type="checkbox" /> Без звука</label
+          <div class="settings-tabs">
+            <button
+              type="button"
+              aria-controls="graphics-panel"
+              aria-pressed="true"
             >
-          </fieldset>
-          <button class="primary">Готово</button>
+              Графика
+            </button>
+            <button
+              type="button"
+              aria-controls="audio-panel"
+              aria-pressed="false"
+            >
+              Звук
+            </button>
+          </div>
+          <div class="settings-body">
+            <section id="graphics-panel">
+              <fieldset>
+                <legend>Экран</legend>
+                <div class="scale-row">
+                  <label for="render-scale">Масштаб рендера</label>
+                  <input
+                    type="range"
+                    id="render-scale"
+                    min="50"
+                    max="150"
+                    step="5"
+                  />
+                  <output for="render-scale"></output>
+                </div>
+                <p id="resolution"></p>
+                <div class="display-row">
+                  <label
+                    >Лимит FPS
+                    <select id="fps-limit"></select
+                  ></label>
+                  <label
+                    ><input type="checkbox" id="show-fps" /> Счётчик FPS</label
+                  >
+                  <label
+                    ><input type="checkbox" id="fullscreen" /> На весь
+                    экран</label
+                  >
+                </div>
+                <p role="status" id="screen-error"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Профиль графики</legend>
+                <div class="quality">
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="low"
+                    />Низкая</label
+                  >
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="medium"
+                    />Средняя</label
+                  >
+                  <label
+                    ><input
+                      type="radio"
+                      name="quality"
+                      value="high"
+                    />Высокая</label
+                  >
+                </div>
+                <p id="quality-summary" role="status"></p>
+                <div class="graphics-options" id="detail-options"></div>
+                <p id="display-support" role="status"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Эффекты</legend>
+                <div class="graphics-options" id="effect-options"></div>
+              </fieldset>
+            </section>
+            <fieldset id="audio-panel" hidden>
+              <legend>Звук</legend>
+              <div class="volumes">
+                <label for="master">Общая</label>
+                <input type="range" id="master" min="0" max="100" />
+                <output for="master"></output>
+                <label for="effects">Эффекты</label>
+                <input type="range" id="effects" min="0" max="100" />
+                <output for="effects"></output>
+                <label for="music">Музыка</label>
+                <input type="range" id="music" min="0" max="100" />
+                <output for="music"></output>
+              </div>
+              <label class="mute"
+                ><input id="muted" type="checkbox" /> Без звука</label
+              >
+            </fieldset>
+          </div>
+          <footer>
+            <button type="button" id="reset-graphics">Сбросить графику</button>
+            <button class="primary">Готово</button>
+          </footer>
         </form>
       </dialog>
     </main>

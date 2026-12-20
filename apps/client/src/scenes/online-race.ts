@@ -16,11 +16,8 @@ import {
   type RaceState,
 } from '@game/core';
 import { drivingAudio } from '../game/audio/driving-audio.ts';
-import {
-  applyQuality,
-  preferences,
-  preferencesDialog,
-} from '../ui/preferences.ts';
+import { preferences, preferencesDialog } from '../ui/preferences.ts';
+import { bindDrivingDisplay } from './driving-display.ts';
 import {
   raceMessages,
   type ProfileMessage,
@@ -113,7 +110,7 @@ export async function showOnlineRace(
   const nitro = screen.querySelector('meter')!;
   const events = new AbortController();
   const { signal } = events;
-  applyQuality(engine, signal);
+  const draw = bindDrivingDisplay(engine, scene, signal);
   const sound = drivingAudio(audio, signal);
   let width = canvas.clientWidth;
   let height = canvas.clientHeight;
@@ -515,12 +512,12 @@ export async function showOnlineRace(
       now - lastRender < 250
     )
       return;
-    lastRender = now;
-    render.updateEnvironment(environment, dt, preferences.quality, [
+    render.updateEnvironment(environment, dt, preferences.graphics, [
       { ...snapshot, ...pose },
       ...markers,
     ]);
-    scene.render();
+    if (!draw(now)) return;
+    lastRender = now;
 
     if (!rivals.size) return;
     const projection = scene.getTransformMatrix();

@@ -4,9 +4,9 @@ import { observeProduction } from './production-metrics.ts';
 import { saveMetrics } from './report.ts';
 
 const levels = [
-  { quality: 'low', label: 'Низкая', scale: 0.7, targetFps: 30 },
-  { quality: 'medium', label: 'Средняя', scale: 0.85, targetFps: 60 },
-  { quality: 'high', label: 'Высокая', scale: 1, targetFps: null },
+  { quality: 'low', label: 'Низкая', targetFps: 30 },
+  { quality: 'medium', label: 'Средняя', targetFps: 60 },
+  { quality: 'high', label: 'Высокая', targetFps: null },
 ];
 const selected = process.env.E2E_QUALITY;
 if (selected && !levels.some(({ quality }) => quality === selected)) {
@@ -17,7 +17,7 @@ const budgetBytes = 20_000_000;
 
 test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 
-for (const { quality, label, scale, targetFps } of levels) {
+for (const { quality, label, targetFps } of levels) {
   if (selected && quality !== selected) continue;
 
   test(`production · ${quality} · ${requiredMs / 1000} s`, async ({
@@ -34,7 +34,7 @@ for (const { quality, label, scale, targetFps } of levels) {
     await expect(page.locator('script[src*="/@vite/client"]')).toHaveCount(0);
     const probe = await page.evaluateHandle(observeProduction);
     await page.getByRole('button', { name: 'Настройки' }).click();
-    await page.getByLabel(label).check();
+    await page.getByRole('radio', { name: label }).check();
     await page.getByText('Готово').click();
     await play.click();
     await expect(page.locator('#drive-canvas')).toBeFocused({
@@ -94,8 +94,7 @@ for (const { quality, label, scale, targetFps } of levels) {
     expect(interrupted).toBe(false);
     expect(metrics.activeMs).toBeGreaterThanOrEqual(requiredMs);
     expect(metrics.peakKmh).toBeGreaterThan(20);
-    expect(metrics.environment.render[0]).toBeCloseTo(1920 * scale, -1);
-    expect(metrics.environment.render[1]).toBeCloseTo(1080 * scale, -1);
+    expect(metrics.environment.render).toEqual([1920, 1080]);
     for (const stage of [metrics.menu, metrics.firstMotion]) {
       expect(stage?.transferBytes).toBeGreaterThan(0);
       expect(stage?.transferBytes).toBeLessThanOrEqual(budgetBytes);

@@ -9,12 +9,12 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import type { Environment } from '@game/core';
 import { createRain, type WeatherCar } from '../effects/rain.ts';
 import { addSky, roadLighting } from './bay-surfaces.ts';
+import { preset, type Graphics } from '../../ui/graphics.ts';
+import type { SceneDetail } from './detail.ts';
 
-const presets = {
-  low: { range: 300, shadows: 0, density: 0.22 },
-  medium: { range: 460, shadows: 75, density: 0.55 },
-  high: { range: 600, shadows: 145, density: 1 },
-};
+const ranges = { low: 300, medium: 460, high: 600 };
+const shadows = { off: 0, low: 40, medium: 75, high: 145 };
+const highlights = { low: 0.19, medium: 0.39, high: 0.5 };
 
 type Lighting = Omit<Environment, 'grip' | 'thunder'>;
 
@@ -28,7 +28,8 @@ export function createEnvironment(
   asphalt: StandardMaterial,
   paint: StandardMaterial,
   stripe: StandardMaterial,
-  posts: readonly LampPost[]
+  posts: readonly LampPost[],
+  detail: SceneDetail
 ) {
   const sky = addSky(scene);
   const rain = createRain(scene);
@@ -86,15 +87,16 @@ export function createEnvironment(
   const storm = Color3.FromHexString('#35405e');
   const zenith = Color3.Black();
   let last: Lighting | undefined;
-  let lastQuality: keyof typeof presets | undefined;
+  let lastDistance: Graphics['distance'] | undefined;
+  let lastWetRoad: Graphics['wetRoad'] | undefined;
   let lights = 0;
   let shadowStrength = 0;
 
   function updateLight(
     { hour, wetness, clouds, downpour, storm: severity, lightning }: Lighting,
-    quality: keyof typeof presets
+    { distance, wetRoad }: Graphics
   ) {
-    const { range } = presets[quality];
+    const range = ranges[distance];
     const angle = ((hour - 12) * Math.PI) / 12;
     const height = Math.cos(angle);
     const daylight = smooth(-0.21, 0.1, height);
@@ -138,9 +140,10 @@ export function createEnvironment(
     for (const [material, color] of nightLights)
       color.scaleToRef(0.18 + 0.82 * lights, material.emissiveColor);
     lamps.level = lights * (0.24 + 0.17 * wetness);
-    sheen.level = wetness * (0.16 + 0.25 * daylight);
+    const reflection = wetness * highlights[wetRoad];
+    sheen.level = (reflection / highlights.medium) * (0.16 + 0.25 * daylight);
     asphalt.diffuseColor.set(0.77, 0.78, 0.82).scaleInPlace(1 - 0.48 * wetness);
-    const shine = 0.045 + wetness * (quality === 'low' ? 0.19 : 0.39);
+    const shine = 0.045 + reflection;
     asphalt.specularColor.set(shine, shine, shine);
     asphalt.specularPower = 18 + wetness * 62;
     paint.emissiveColor.set(0.21 * lights, 0.15 * lights, 0.08 * lights);
@@ -150,9 +153,9 @@ export function createEnvironment(
   function updateEnvironment(
     light: Lighting,
     dt: number,
-    quality: keyof typeof presets,
+    graphics: Graphics,
     cars: readonly WeatherCar[],
-    particles = true
+    showParticles = true
   ) {
     const { hour, wetness, clouds, downpour, storm, lightning } = light;
     // Several display frames can share one server snapshot or a paused clock.
@@ -163,13 +166,15 @@ export function createEnvironment(
       downpour !== last.downpour ||
       storm !== last.storm ||
       lightning !== last.lightning ||
-      quality !== lastQuality
+      graphics.distance !== lastDistance ||
+      graphics.wetRoad !== lastWetRoad
     ) {
-      updateLight(light, quality);
+      updateLight(light, graphics);
       last = light;
-      lastQuality = quality;
+      lastDistance = graphics.distance;
+      lastWetRoad = graphics.wetRoad;
     }
-    const { shadows, density } = presets[quality];
+    detail.update(graphics);
     const player = cars[0];
     headlight.intensity = player ? lights * (4.8 + wetness * 2) : 0;
     if (player && headlight.intensity > 0) {
@@ -182,13 +187,13 @@ export function createEnvironment(
       );
       headlight.direction.set(dx, -0.083, dz).normalize();
     }
-    project(sun.direction, shadows, shadowStrength, cars);
-    rain(dt, particles ? wetness : 0, density, cars, downpour);
+    project(sun.direction, shadows[graphics.shadows], shadowStrength, cars);
+    rain(dt, wetness, graphics, cars, downpour, showParticles);
   }
   updateEnvironment(
     { hour: 17.4, wetness: 0, clouds: 0, downpour: 0, storm: 0, lightning: 0 },
     0,
-    'medium',
+    preset('medium'),
     []
   );
   return updateEnvironment;

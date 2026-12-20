@@ -7,6 +7,7 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import { addStartStraight } from './start-straight.ts';
 import { waterSurface } from './bay-surfaces.ts';
 import { addWaterfront } from './waterfront.ts';
+import type { SceneDetail } from './detail.ts';
 
 export type Finish = (
   name: string,
@@ -28,7 +29,8 @@ export function addBayEnvironment(
   scene: Scene,
   circuit: RoadWorld,
   box: PlaceBox,
-  material: Finish
+  material: Finish,
+  detail: SceneDetail
 ) {
   const water = material('bay water', '#459db2', 0.38);
   water.diffuseTexture = waterSurface(scene);
@@ -101,7 +103,7 @@ export function addBayEnvironment(
   }
 
   addStartStraight(scene, circuit, box, material);
-  addWaterfront(scene, circuit, box, material);
+  addWaterfront(scene, circuit, box, material, detail);
   const halfWidth = circuit.area.roadWidth / 2;
   const signs: [number, 1 | -1][] = [
     [437, 1],
