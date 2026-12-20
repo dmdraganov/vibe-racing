@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#292840"/><stop offset="1" stop-color="#d87584"/>
+    </linearGradient>
+    <linearGradient id="floor" x2="0" y2="1">
+      <stop stop-color="#23263c"/><stop offset=".45" stop-color="#474360"/><stop offset="1" stop-color="#171825"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#eb73b0" stop-opacity=".55"/><stop offset="1" stop-color="#eb73b0" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="metal" width="12" height="10" patternUnits="userSpaceOnUse">
+      <rect width="12" height="10" fill="#222339"/><path stroke="#181a29" stroke-width="3" d="M1 0v10"/>
+    </pattern>
+    <pattern id="frame" width="104" height="64" patternUnits="userSpaceOnUse">
+      <path d="M0 64V0h104" fill="none" stroke="#151525" stroke-width="12"/>
+    </pattern>
+    <pattern id="shutter" width="10" height="14" patternUnits="userSpaceOnUse">
+      <rect width="10" height="12" fill="#34354a"/>
+    </pattern>
+    <g id="bay">
+      <path fill="#10111e" d="M0 0h430v510H0z"/>
+      <path fill="url(#glass)" d="M20 20h390v174H20z"/>
+      <path fill="url(#frame)" d="M20 20h390v174H20z"/>
+      <path fill="url(#shutter)" d="M20 236h390v274H20z"/>
+      <path stroke="#ff78c3" stroke-width="10" d="M20 214h390"/>
+      <path stroke="#ffdced" stroke-width="4" d="M20 214h390"/>
+      <ellipse cx="215" cy="214" rx="340" ry="76" fill="url(#glow)"/>
+    </g>
+  </defs>
+  <path fill="#10111e" d="M0 0h1600v900H0z"/>
+  <path fill="url(#metal)" d="M0 0h1600v510H0z"/>
+  <use href="#bay" x="125"/><use href="#bay" x="640"/><use href="#bay" x="1155"/>
+  <path fill="#111220" d="M0 0h1600v58H0zm0 140h1600v18H0zm0 324h1600v46H0z"/>
+  <path fill="none" stroke="#141521" stroke-width="16" d="M0 152 140 44l135 103L410 44l135 103L680 44l135 103L950 44l135 103 135-103 135 103 135-103 135 103"/>
+  <path stroke="#76ffed" stroke-width="5" d="M600 175v280m514-280v280m-88-375h156"/>
+  <path fill="url(#floor)" d="M0 510h1600v390H0z"/>
+  <ellipse cx="1096" cy="574" rx="615" ry="220" fill="url(#glow)"/>
+  <path fill="none" stroke="#151425" stroke-width="2" opacity=".6" d="M0 562h1600M0 665h1600M0 828h1600M535 510 0 850M835 510 505 900m802-390 306 390"/>
+  <path fill="#7cf6ef" opacity=".3" d="M587 511h31L0 874v-28zm521 0h13l42 389h-91z"/>
+  <path fill="#ffb378" opacity=".65" d="M807 558h12L399 900h-39zm493 0h12l288 254v36z"/>
+</svg>

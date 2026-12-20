@@ -8,10 +8,13 @@ import type { VehicleId } from '@game/content';
 import { createCarFactory } from './roadster.ts';
 
 export function createPreview(canvas: HTMLCanvasElement) {
-  const engine = new Engine(canvas, true, { alpha: true });
+  const engine = new Engine(canvas, true, {
+    alpha: true,
+    powerPreference: 'default',
+  });
   const scene = new Scene(engine);
   scene.clearColor.set(0, 0, 0, 0);
-  const camera = new FreeCamera('showroom', new Vector3(0, 2.1, -6), scene);
+  const camera = new FreeCamera('showroom', new Vector3(0, 1.55, -6), scene);
   camera.setTarget(new Vector3(0, 0.52, 0));
   const sky = new HemisphericLight('sky', new Vector3(0, 1, -0.5), scene);
   sky.intensity = 0.88;
@@ -20,7 +23,8 @@ export function createPreview(canvas: HTMLCanvasElement) {
   sun.diffuse.set(1, 0.8, 0.62);
   const build = createCarFactory(scene);
   let car: ReturnType<typeof build> | undefined;
-  let yaw = -0.98;
+  let yaw = -1.02;
+  let transitionStart = 0;
   let previous = 0;
   let dirty = true;
   const events = new AbortController();
@@ -29,6 +33,7 @@ export function createPreview(canvas: HTMLCanvasElement) {
     'pointerdown',
     (event) => {
       canvas.setPointerCapture(event.pointerId);
+      transitionStart = 0;
       previous = event.clientX;
     },
     { signal }
@@ -46,20 +51,28 @@ export function createPreview(canvas: HTMLCanvasElement) {
   const resize = new ResizeObserver(() => {
     engine.resize();
     camera.fov =
-      2 * Math.atan(Math.max(0.26, (0.51 * canvas.height) / canvas.width));
+      2 * Math.atan(Math.max(0.21, (0.49 * canvas.height) / canvas.width));
     dirty = true;
   });
   resize.observe(canvas);
   engine.runRenderLoop(() => {
     if (!car || !dirty || !scene.isReady()) return;
-    car.rotation.y = yaw;
+    const remaining = Math.max(
+      0,
+      1 - (performance.now() - transitionStart) / 380
+    );
+    car.rotation.y = yaw + (transitionStart ? 0.32 * remaining ** 3 : 0);
     scene.render();
-    dirty = false;
+    dirty = transitionStart > 0 && remaining > 0;
     canvas.setAttribute('aria-busy', 'false');
   });
   return {
     show(id: VehicleId) {
       canvas.setAttribute('aria-busy', 'true');
+      transitionStart =
+        car && !matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? performance.now()
+          : 0;
       car?.dispose();
       car = build('preview', 0, id);
       dirty = true;

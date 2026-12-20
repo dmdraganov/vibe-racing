@@ -219,11 +219,44 @@ function bindGraphics(dialog: HTMLDialogElement) {
 export function bindPreferences() {
   const dialog = preferencesDialog;
   const openGraphics = bindGraphics(dialog);
+  const hint = dialog.querySelector('#setting-hint')!;
+  const hints: Record<string, string> = {
+    'graphics-panel':
+      'Выберите профиль графики или настройте каждый параметр отдельно.',
+    'audio-panel': 'Общая громкость влияет и на музыку, и на эффекты.',
+    'render-scale':
+      'Чем выше масштаб, тем чётче изображение и больше нагрузка на видеокарту.',
+    'fps-limit': 'Ограничивает число кадров в секунду.',
+    'show-fps': 'Показывает текущую частоту кадров во время езды.',
+    fullscreen: 'Развернуть игру на весь экран.',
+    master: 'Громкость всех звуков игры.',
+    effects: 'Громкость двигателя, шин и звуков окружения.',
+    music: 'Громкость музыки.',
+    muted: 'Отключить звук, сохранив уровни громкости.',
+    'reset-graphics': 'Вернуть исходные параметры графики.',
+  };
+  function describe(event: Event) {
+    if (!(event.target instanceof Element)) return;
+    const control =
+      event.target.closest('button, input, select') ??
+      event.target.closest('label')?.control;
+    if (!control) return;
+    const id = control.getAttribute('aria-controls') ?? control.id;
+    hint.textContent =
+      control.getAttribute('aria-description') ??
+      hints[id] ??
+      (control.closest('#audio-panel')
+        ? hints['audio-panel']!
+        : hints['graphics-panel']!);
+  }
+  dialog.addEventListener('focusin', describe);
+  dialog.addEventListener('pointerover', describe);
   for (const button of document.querySelectorAll(
     '[aria-controls="preferences"]'
   )) {
     button.addEventListener('click', () => {
       openGraphics();
+      hint.textContent = hints['graphics-panel']!;
       dialog.showModal();
     });
   }

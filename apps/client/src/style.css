@@ -13,13 +13,6 @@ body {
   display: none !important;
 }
 
-.game-modes {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
 button {
   border: 1px solid #8794ab66;
   border-radius: 0.3rem;
@@ -50,61 +43,8 @@ button:focus-visible {
   background: #ffdaaa;
 }
 
-.main-menu:not([hidden]) {
-  min-height: 100svh;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: clamp(0.85rem, 3svh, 1.5rem);
-  padding: clamp(1rem, 4svh, 2rem) 1rem;
-  box-sizing: border-box;
-  background: radial-gradient(ellipse at 50% 70%, #332447, #15132d 66%);
-  text-align: center;
-}
-
-h1 {
-  margin: 0 0 1rem;
-  font:
-    italic 1000 clamp(2rem, 11vw, 7rem) / 1 system-ui,
-    sans-serif;
-  letter-spacing: -0.07em;
-  transform: skewX(-5deg);
-}
-
-h1 span {
-  display: block;
-  font-size: 0.21em;
-  letter-spacing: 0.33em;
-  background:
-    linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) left / 23% 86%
-      no-repeat,
-    linear-gradient(#ffc778 33%, #ff866c 33% 66%, #ed518a 66%) right / 23% 86%
-      no-repeat;
-}
-
 output {
   color: #bfbada;
-}
-
-.menu-footer {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-#preferences {
-  width: min(42rem, 94vw);
-  box-sizing: border-box;
-  padding: clamp(0.8rem, 3vw, 1.5rem);
-  border-top: 3px solid #ff866c;
-}
-
-#preferences form {
-  display: flex;
-  flex-direction: column;
-  max-height: 83svh;
 }
 
 .settings-tabs,
@@ -114,12 +54,6 @@ output {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-}
-
-.settings-tabs button[aria-pressed='true'] {
-  color: #76ffed;
-  background: #203639;
-  border-color: currentColor;
 }
 
 .settings-body {
@@ -691,37 +625,6 @@ dialog button {
   margin-top: 0.5rem;
 }
 
-.menu-garage {
-  display: grid;
-  gap: 0.4rem;
-  width: min(100%, 32rem);
-  min-width: 0;
-  text-align: left;
-}
-
-#choose-car {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  width: 100%;
-  gap: 1rem;
-  font-size: 0.9rem;
-  color: #76ffed;
-  background: #161a2966;
-  border-left: 4px solid #ff866c;
-}
-
-#choose-car:hover {
-  background: #32394d;
-}
-
-#selected-car {
-  color: #fff3e6;
-  font:
-    italic 850 1.15rem system-ui,
-    sans-serif;
-}
-
 .profile-strip {
   --profile-accent: #ff866c;
   padding: 0.5rem 0.65rem;
@@ -781,15 +684,6 @@ dialog button {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
   align-items: center;
   gap: 0.4rem 0.75rem;
-}
-
-#garage {
-  width: min(49rem, 86vw);
-  max-height: 88dvh;
-  overflow: auto;
-  font-variant-numeric: tabular-nums;
-  border-top: 3px solid #ff866c;
-  padding: clamp(0.75rem, 3vw, 1.5rem);
 }
 
 #garage h2 {
@@ -853,14 +747,6 @@ dialog button {
   margin-top: 0.4rem;
 }
 
-.garage-showroom {
-  display: grid;
-  margin-bottom: 0.75rem;
-  min-height: clamp(10rem, 26vh, 15rem);
-  grid-template-columns: minmax(13rem, 30%) 1fr;
-  gap: 1.2rem;
-}
-
 #garage-options {
   display: grid;
   align-content: start;
@@ -876,23 +762,10 @@ dialog button {
   text-align: left;
 }
 
-#garage [aria-pressed='true'] {
-  color: #76ffed;
-  border-color: currentColor;
-  background: #203639;
-}
-
 #garage-options b {
   font-style: italic;
   font-weight: 900;
   color: #ffc078;
-}
-
-.garage-stage {
-  position: relative;
-  background:
-    radial-gradient(ellipse at 50% 77%, #100e20 12%, transparent 52%),
-    linear-gradient(#22213e, #934865 47%, #ff996d 60%, #553d62 60%, #19182e);
 }
 
 .garage-stage canvas {
@@ -911,7 +784,6 @@ dialog button {
 
 #garage-specs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
   gap: 0.65rem;
   font-variant-numeric: tabular-nums;
 }
@@ -941,25 +813,13 @@ dialog button {
   #garage {
     font-size: 0.85rem;
   }
-  #garage-upgrades {
-    grid-template-columns: 1fr 1fr;
-  }
   #garage-options button {
     padding: 0.45rem;
     gap: 0.25rem;
     font-size: 0.8rem;
   }
-  .garage-showroom {
-    grid-template-columns: 1fr;
-    gap: 0.5rem;
-  }
-  .garage-stage {
-    grid-row: 1;
-    height: min(44vw, 25vh);
-  }
   #garage-options,
   #garage-specs {
-    grid-template-columns: 1fr 1fr;
     font-size: 0.85rem;
   }
 }
@@ -976,15 +836,6 @@ dialog button {
 #race-results {
   width: min(20rem, 80vw);
   box-sizing: border-box;
-}
-
-.online-form {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.5rem;
-  text-align: left;
-  width: min(100%, 32rem);
 }
 
 .online-form input {
