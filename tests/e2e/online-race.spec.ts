@@ -184,6 +184,9 @@ test(
     test.setTimeout(75_000);
     const { guest } = await createPair(page);
     for (const player of [page, guest]) {
+      await expect(player.locator('#network-profile-status')).toContainText(
+        'без прогресса'
+      );
       await expect(player.getByRole('list', { name: 'Игроки' })).toContainText(
         'Мира · хост'
       );
@@ -627,6 +630,7 @@ test('задержка сети, повторные входы и три зае�
         await expect(dnf.locator('td').first()).toHaveText('DNF');
         await expect(dnf).toContainText('+00:03.000');
         await expect(host.results).toBeHidden();
+        await expect(host.page.locator('#online-room')).toBeVisible();
         await host.page.getByRole('button', { name: 'Меню' }).click();
         await host.page.getByRole('button', { name: 'Главное меню' }).click();
       }

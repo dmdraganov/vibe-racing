@@ -88,11 +88,11 @@ class TestRaceRoom extends RaceRoom {
     this.broadcastPatch();
   }
 
-  async replay(leaveLastAtStart = false) {
+  async replay(operation: 'replay' | 'replay-timeout' | 'replay-first') {
     const drivers = [...this.state.players].filter(
       ([, player]) => player.grid >= 0
     );
-    if (leaveLastAtStart && drivers.length > 1) drivers.pop();
+    if (operation !== 'replay' && drivers.length > 1) drivers.pop();
     // Both keyboards are released. Advance past any queued idle input before
     // replaying. This also lets the input rate limiter refill on room time.
     for (let tick = 0; tick < settings.physics.tickRate / 2; tick++) {
@@ -127,7 +127,7 @@ class TestRaceRoom extends RaceRoom {
       if (((frameIndex + 1) * replayTicksPerFrame) % 120 === 0)
         await setImmediate();
     }
-    if (leaveLastAtStart) {
+    if (operation === 'replay-timeout') {
       // The idle player stays connected. Let the server expire the finish wait.
       const { finishWaitSeconds } = settings.race;
       for (
@@ -179,9 +179,8 @@ const server = defineServer({
           break;
         case 'replay':
         case 'replay-timeout':
-          response.json(
-            await room.replay(request.params.operation === 'replay-timeout')
-          );
+        case 'replay-first':
+          response.json(await room.replay(request.params.operation));
           return;
         default:
           response.sendStatus(404);

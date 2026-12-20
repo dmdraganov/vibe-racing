@@ -1,5 +1,16 @@
 export { createWorld } from './physics/world.ts';
 export {
+  createProfile,
+  isNightHour,
+  raceOutcome,
+  recordKey,
+  settleEvent,
+  type EventOutcome,
+  type EventReceipt,
+  type PlayerProfile,
+  type Settlement,
+} from './progression.ts';
+export {
   advanceWeather,
   createWeatherSchedule,
   environmentAt,

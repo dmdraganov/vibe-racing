@@ -5,10 +5,15 @@ const serverPort = process.env.E2E_SERVER_PORT ?? '2568';
 const offline = process.env.E2E_OFFLINE === '1';
 const visual = process.env.E2E_VISUAL === '1';
 const acceptance = process.env.E2E_ACCEPTANCE === '1';
-const network = /\/(lobby|online-race|room-acceptance|four-cars)\.spec\.ts$/;
+const profiles = process.env.E2E_PROFILES === '1';
+if (profiles && !process.env.TEST_DATABASE_URL)
+  throw new Error('Для E2E_PROFILES требуется отдельная TEST_DATABASE_URL');
+const network =
+  /\/(lobby|online-race|online-profiles|room-acceptance|four-cars)\.spec\.ts$/;
 const special =
-  /\/(room-acceptance|world-acceptance|four-cars|bay-reference|production(-flow)?)\.spec\.ts$/;
+  /\/(online-profiles|room-acceptance|world-acceptance|four-cars|bay-reference|production(-flow)?)\.spec\.ts$/;
 const selected = [
+  ...(profiles ? ['**/online-profiles.spec.ts'] : []),
   ...(visual || process.env.E2E_LIGHTING === '1'
     ? ['**/bay-circuit.spec.ts']
     : []),
@@ -92,7 +97,12 @@ export default defineConfig({
             command: 'node tests/e2e/online-server.ts',
             cwd: import.meta.dirname,
             port: Number(serverPort),
-            env: { PORT: serverPort },
+            env: {
+              PORT: serverPort,
+              DATABASE_URL: profiles
+                ? (process.env.TEST_DATABASE_URL ?? '')
+                : '',
+            },
           },
         ]
       : []),

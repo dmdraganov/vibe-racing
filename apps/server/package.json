@@ -5,6 +5,9 @@
   "scripts": {
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio",
     "typecheck": "tsc"
   },
   "dependencies": {
@@ -13,11 +16,13 @@
     "@game/content": "*",
     "@game/core": "*",
     "@game/protocol": "*",
+    "drizzle-orm": "0.45.4",
     "express": "^5.1.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
-    "@types/pg": "^8.15.0"
+    "@types/pg": "^8.15.0",
+    "drizzle-kit": "0.31.11"
   }
 }

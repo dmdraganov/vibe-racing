@@ -1,4 +1,5 @@
 import { isCompatibleJoin, type JoinOptions } from './join.ts';
+import { isProfileToken } from './profile.ts';
 
 export const raceMessages = {
   input: 'input',
@@ -6,6 +7,8 @@ export const raceMessages = {
   reset: 'resetCar',
   abandon: 'abandonRace',
   continue: 'continueDriving',
+  profile: 'profile',
+  requestProfile: 'requestProfile',
 } as const;
 
 export const raceNetwork = {
@@ -20,6 +23,7 @@ export interface RaceJoinOptions<
 > extends JoinOptions {
   name: string;
   vehicleId: VehicleId;
+  profileToken?: string;
 }
 
 export function validPlayerName(name: unknown): name is string {
@@ -35,15 +39,23 @@ export function readRaceJoin<VehicleId extends string>(
   value: unknown,
   version: number,
   isVehicleId: (value: unknown) => value is VehicleId
-): RaceJoinOptions<VehicleId> | 'content-version' | 'player-name' | 'vehicle-id' {
+):
+  | RaceJoinOptions<VehicleId>
+  | 'content-version'
+  | 'player-name'
+  | 'vehicle-id'
+  | 'profile-token' {
   if (!isCompatibleJoin(value, version)) return 'content-version';
   if (!('name' in value) || !validPlayerName(value.name)) return 'player-name';
   if (!('vehicleId' in value) || !isVehicleId(value.vehicleId))
     return 'vehicle-id';
+  const token = 'profileToken' in value ? value.profileToken : undefined;
+  if (token !== undefined && !isProfileToken(token)) return 'profile-token';
   return {
     contentVersion: version,
     name: value.name.trim(),
     vehicleId: value.vehicleId,
+    ...(token === undefined ? {} : { profileToken: token }),
   };
 }
 

@@ -17,7 +17,7 @@ import { supra } from './vehicles/supra.ts';
 
 export const playableVehicles = { mx5, m3, '350z': nissan350z, supra, gtr } as const;
 export type VehicleId = keyof typeof playableVehicles;
-export const defaultVehicleId = 'mx5' satisfies VehicleId;
+export const defaultVehicleId = mx5.id satisfies VehicleId;
 
 export function isVehicleId(value: unknown): value is VehicleId {
   return typeof value === 'string' && Object.hasOwn(playableVehicles, value);

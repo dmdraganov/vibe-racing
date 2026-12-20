@@ -1,3 +1,4 @@
 package-lock.json
 docs/
 apps/client/public/
+apps/server/src/database/migrations/

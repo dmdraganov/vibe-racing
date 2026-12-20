@@ -1,5 +1,16 @@
 import type { NitroConfig } from './types/vehicle.ts';
 import type { RaceSettings } from './types/track.ts';
+import { mx5 } from './vehicles/mx5.ts';
+import { bayCircuit } from './tracks/bay-circuit.ts';
+
+export interface EconomySettings {
+  initialCredits: number;
+  initialVehicle: string;
+  routeId: string;
+  timeTrial: number;
+  prizes: readonly number[];
+  nightMultiplier: number;
+}
 
 export interface PhysicsSettings {
   tickRate: number;
@@ -26,7 +37,15 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 8,
+  contentVersion: 9,
+  economy: {
+    initialCredits: 3000,
+    initialVehicle: mx5.id,
+    routeId: bayCircuit.id,
+    timeTrial: 1400,
+    prizes: [2000, 1400, 900, 600],
+    nightMultiplier: 1.25,
+  } satisfies EconomySettings,
   maxPlayers: 4,
   physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,
   environment: {

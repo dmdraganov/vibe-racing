@@ -18,7 +18,11 @@ import {
   preferences,
   preferencesDialog,
 } from '../ui/preferences.ts';
-import { raceMessages, type RaceRoomSnapshot } from '@game/protocol';
+import {
+  raceMessages,
+  type ProfileMessage,
+  type RaceRoomSnapshot,
+} from '@game/protocol';
 import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
@@ -27,7 +31,12 @@ import {
   createPrediction,
   createRemoteInterpolation,
 } from '../network/prediction.ts';
-import type { RaceConnection } from '../network/race.ts';
+import { listenToProfile, type RaceConnection } from '../network/race.ts';
+import {
+  resetNetworkProfile,
+  showNetworkProfile,
+  showNetworkReward,
+} from '../ui/profile.ts';
 import { createRaceHud, formatTime } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
 import type {} from './drive-observer.ts';
@@ -129,8 +138,22 @@ export async function showOnlineRace(
   let focused = document.hasFocus() && !document.hidden;
   let roster = '';
   let shownRace = 0;
+  let reward: Exclude<ProfileMessage, { status: 'ready' }> | undefined;
   let outcome: 'finished' | 'dnf' | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Private receipts and the public standings can arrive in either order.
+  const unsubscribeProfile = listenToProfile(room, (message, temporary) => {
+    showNetworkProfile(message, vehicleId, temporary);
+    if (message.status === 'ready') return;
+    if (message.status !== 'offline' && message.raceId < shownRace) return;
+    reward = message;
+    if (
+      results.open &&
+      (message.status === 'offline' || message.raceId === shownRace)
+    )
+      showNetworkReward(message);
+  });
 
   function local() {
     return room.state.players?.get(localId);
@@ -155,6 +178,11 @@ export async function showOnlineRace(
   function showResults(state: RaceRoomSnapshot) {
     if (!state.results.length || shownRace === state.raceId) return;
     shownRace = state.raceId;
+    showNetworkReward(
+      reward?.status === 'offline' || reward?.raceId === shownRace
+        ? reward
+        : { status: 'saving', raceId: shownRace }
+    );
     const rows = [...state.results].map((result) => {
       if (result.playerId === localId)
         outcome = result.place ? 'finished' : 'dnf';
@@ -402,6 +430,8 @@ export async function showOnlineRace(
   function exit(message?: string) {
     if (!connected) return;
     connected = false;
+    unsubscribeProfile();
+    resetNetworkProfile();
     room.onStateChange.remove(snapshot);
     room.onLeave.remove(lost);
     if (room.connection.isOpen) void room.leave();

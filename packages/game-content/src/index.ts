@@ -7,6 +7,7 @@ export {
 } from './catalog.ts';
 export {
   settings,
+  type EconomySettings,
   type EnvironmentSettings,
   type PhysicsSettings,
 } from './settings.ts';

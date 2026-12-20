@@ -2,6 +2,7 @@ import { connect } from './game.ts';
 import { openAudio } from './game/audio/driving-audio.ts';
 import { bindPreferences } from './ui/preferences.ts';
 import { bindGarage } from './ui/garage.ts';
+import { refreshLocalProfile, setProfileVehicle } from './ui/profile.ts';
 import { validPlayerName } from '@game/protocol';
 import './style.css';
 
@@ -17,7 +18,9 @@ const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
 const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
 bindPreferences();
-const selectedVehicle = bindGarage();
+const selectedVehicle = bindGarage(setProfileVehicle);
+setProfileVehicle(selectedVehicle());
+refreshLocalProfile();
 
 try {
   playerName.value = localStorage.getItem('afterlight.playerName') ?? '';

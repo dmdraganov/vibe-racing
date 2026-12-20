@@ -4,17 +4,4 @@ services:
     ports:
       - '${PORT:-2567}:2567'
     environment:
-      DATABASE_URL: postgres://racing:${POSTGRES_PASSWORD:-racing}@db:5432/racing
-
-  db:
-    image: postgres:17-alpine
-    profiles: [db]
-    environment:
-      POSTGRES_USER: racing
-      POSTGRES_DB: racing
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-racing}
-    volumes:
-      - postgres:/var/lib/postgresql/data
-
-volumes:
-  postgres:
+      DATABASE_URL: ${DATABASE_URL:-}

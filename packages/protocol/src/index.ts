@@ -1,4 +1,9 @@
 export { isCompatibleJoin, type JoinOptions } from './messages/join.ts';
+export {
+  isProfileToken,
+  readProfileMessage,
+  type ProfileMessage,
+} from './messages/profile.ts';
 export { LobbyState } from './schemas/lobby.ts';
 export {
   isInputPacket,

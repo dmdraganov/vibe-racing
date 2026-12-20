@@ -4,6 +4,7 @@ import { settings } from '@game/content';
 import type { DrivingInput } from '@game/core';
 import { makeCircuitReplay, replayTicksPerFrame } from './circuit-replay.ts';
 import { prepareDrive, qualities, visualOnly } from './visual-run.ts';
+import { abortNextReceipt } from './profile-storage.ts';
 import type {} from '../../apps/client/src/scenes/drive-observer.ts';
 
 const lighting = process.env.E2E_LIGHTING === '1';
@@ -188,6 +189,7 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
     await page.screenshot({ path, quality: 94 });
     await testInfo.attach(`${name}${suffix}`, { path });
   };
+  if (!lighting) await abortNextReceipt(page);
   for (let index = 0; index < replay.frames.length; index += batchSize) {
     const sample = views.find((view) => view.index === index);
     if (sample)
@@ -248,6 +250,13 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   await expect(page.locator('#results-car')).toHaveText('Mazda MX-5 NA');
   await expect(page.locator('#results-laps')).toHaveText('2/2');
   await expect(page.locator('#results-penalty')).toHaveText('+00:03.000');
+  if (!lighting) {
+    await expect(page.locator('#retry-solo-save')).toBeVisible();
+    await page.locator('#retry-solo-save').click();
+  }
+  await expect(page.locator('#solo-reward-credits')).toHaveText(/\+1\s*400/);
+  await expect(page.locator('#solo-reward-balance')).toHaveText(/4\s*400/);
+  await expect(page.locator('#solo-reward-record')).toBeVisible();
   const ms = (value: string | null) => {
     const [minutes, seconds] = value!.split(':').map(Number);
     return Math.round((minutes! * 60 + seconds!) * 1000);
@@ -277,4 +286,10 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   await expect(
     page.getByRole('button', { name: 'Начать заезд' })
   ).toBeVisible();
+  if (!lighting) {
+    const record = await page.locator('#results-total').innerText();
+    await page.reload();
+    await expect(page.locator('#local-profile-balance')).toHaveText(/4\s*400/);
+    await expect(page.locator('#local-profile-record')).toHaveText(record);
+  }
 }

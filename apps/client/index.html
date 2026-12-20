@@ -9,9 +9,36 @@
     <main>
       <section id="main-menu" class="main-menu">
         <h1>AFTERLIGHT <span>STREET RACING</span></h1>
-        <button id="choose-car" type="button" aria-haspopup="dialog">
-          <strong id="selected-car"></strong> Сменить машину
-        </button>
+        <div class="menu-garage">
+          <button id="choose-car" type="button" aria-haspopup="dialog">
+            <strong id="selected-car"></strong> Сменить машину
+          </button>
+          <section
+            id="local-profile"
+            class="profile-strip"
+            aria-labelledby="local-profile-title"
+            data-status="loading"
+          >
+            <h2 id="local-profile-title" class="profile-caption">
+              Соло · Bay Circuit
+            </h2>
+            <div aria-live="polite" aria-atomic="true">
+              <dl id="local-profile-metrics" class="profile-metrics" hidden>
+                <div>
+                  <dt>Баланс, кр.</dt>
+                  <dd id="local-profile-balance">—</dd>
+                </div>
+                <div>
+                  <dt>Личный рекорд</dt>
+                  <dd id="local-profile-record">—</dd>
+                </div>
+              </dl>
+              <p id="local-profile-status" class="profile-status">
+                Загрузка профиля…
+              </p>
+            </div>
+          </section>
+        </div>
         <div class="game-modes">
           <button id="time-trial" class="primary" type="button">
             Заезд на время
@@ -111,6 +138,29 @@
           </button>
           <ul id="room-players" aria-label="Игроки"></ul>
           <output id="room-message"></output>
+          <section
+            id="network-profile"
+            class="profile-strip"
+            aria-labelledby="network-profile-title"
+            hidden
+          >
+            <h2 id="network-profile-title" class="profile-caption">
+              Онлайн · Bay Circuit
+            </h2>
+            <div aria-live="polite" aria-atomic="true">
+              <dl id="network-profile-metrics" class="profile-metrics" hidden>
+                <div>
+                  <dt>Баланс, кр.</dt>
+                  <dd id="network-profile-balance">—</dd>
+                </div>
+                <div>
+                  <dt>Рекорд</dt>
+                  <dd id="network-profile-record">—</dd>
+                </div>
+              </dl>
+              <p id="network-profile-status" class="profile-status" hidden></p>
+            </div>
+          </section>
         </aside>
         <div id="online-nametags" class="online-nametags" hidden></div>
         <div id="course-guide" class="course-guide" hidden>
@@ -213,6 +263,33 @@
             <dt class="result-total">Итог</dt>
             <dd class="result-total" id="results-total"></dd>
           </dl>
+          <div
+            id="solo-reward"
+            class="profile-strip reward-strip"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden
+          >
+            <dl id="solo-reward-metrics" class="profile-metrics" hidden>
+              <div>
+                <dt>Награда, кр.</dt>
+                <dd id="solo-reward-credits">—</dd>
+              </div>
+              <div>
+                <dt>Баланс, кр.</dt>
+                <dd id="solo-reward-balance">—</dd>
+              </div>
+            </dl>
+            <div class="reward-notes">
+              <p id="solo-reward-status" class="profile-status"></p>
+              <p id="solo-reward-record" class="record-badge" hidden>
+                Новый личный рекорд
+              </p>
+            </div>
+          </div>
+          <button type="button" id="retry-solo-save" hidden>
+            Повторить сохранение
+          </button>
           <button class="primary" type="button" id="restart-race" autofocus>
             Проехать ещё раз
           </button>
@@ -237,6 +314,30 @@
               </thead>
               <tbody></tbody>
             </table>
+          </div>
+          <div
+            id="network-reward"
+            class="profile-strip reward-strip"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden
+          >
+            <dl id="network-reward-metrics" class="profile-metrics" hidden>
+              <div>
+                <dt>Награда, кр.</dt>
+                <dd id="network-reward-credits">—</dd>
+              </div>
+              <div>
+                <dt>Баланс, кр.</dt>
+                <dd id="network-reward-balance">—</dd>
+              </div>
+            </dl>
+            <div class="reward-notes">
+              <p id="network-reward-status" class="profile-status"></p>
+              <p id="network-reward-record" class="record-badge" hidden>
+                Новый личный рекорд
+              </p>
+            </div>
           </div>
           <button class="primary" type="button" id="online-continue" autofocus>
             Продолжить езду

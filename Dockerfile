@@ -12,6 +12,13 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+FROM base AS migrations
+RUN npm ci -w @game/server
+COPY apps/server/drizzle.config.ts apps/server/
+COPY apps/server/src/database/migrations apps/server/src/database/migrations
+USER node
+CMD ["npm", "run", "db:migrate"]
+
 FROM base
 ENV NODE_ENV=production
 RUN npm ci --omit=dev -w @game/server

@@ -20,7 +20,7 @@ export default defineConfig({
   webServer: {
     cwd: root,
     command: 'npm run build -w @game/client && npm start',
-    env: { PORT: port },
+    env: { PORT: port, DATABASE_URL: '' },
     url: baseURL,
     timeout: 120_000,
   },

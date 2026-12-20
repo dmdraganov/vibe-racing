@@ -22,6 +22,8 @@ export default defineConfig(
             '@babylonjs/*',
             '@colyseus/*',
             'pg',
+            'drizzle-orm',
+            'drizzle-orm/*',
           ],
         },
       ],

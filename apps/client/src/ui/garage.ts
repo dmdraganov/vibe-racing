@@ -14,7 +14,7 @@ const descriptions: Record<VehicleId, string> = {
   gtr: 'Полный привод и высокое сцепление помогают держать траекторию в дождь.',
 };
 
-export function bindGarage() {
+export function bindGarage(onSelect: (id: VehicleId) => void) {
   const open = document.querySelector<HTMLButtonElement>('#choose-car')!;
   const label = document.querySelector<HTMLElement>('#selected-car')!;
   const dialog = document.querySelector<HTMLDialogElement>('#garage')!;
@@ -92,6 +92,7 @@ export function bindGarage() {
     if (dialog.returnValue === 'select') {
       selected = current;
       label.textContent = playableVehicles[selected].name;
+      onSelect(selected);
     }
   });
   return () => selected;

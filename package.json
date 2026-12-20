@@ -12,6 +12,9 @@
   "scripts": {
     "dev": "concurrently --kill-others --names server,client \"npm run dev -w @game/server\" \"npm run dev -w @game/client\"",
     "start": "npm start -w @game/server",
+    "db:generate": "npm run db:generate -w @game/server --",
+    "db:migrate": "npm run db:migrate -w @game/server",
+    "db:studio": "npm run db:studio -w @game/server",
     "build": "npm run typecheck && npm run build -w @game/client",
     "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.json",
     "lint": "eslint .",

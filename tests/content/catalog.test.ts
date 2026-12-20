@@ -38,6 +38,16 @@ test('выбор ограничен пятью игровыми машинами
     expect(isVehicleId(id)).toBe(false);
 });
 
+test('награды определены для всех мест и привязаны к игровой трассе', () => {
+  const rules = settings.economy;
+  expect(rules.initialVehicle).toBe(defaultVehicleId);
+  expect(Object.hasOwn(content.circuits, rules.routeId)).toBe(true);
+  expect(rules.prizes).toHaveLength(settings.maxPlayers);
+  for (const credits of [rules.initialCredits, rules.timeTrial, ...rules.prizes]) {
+    expect(Number.isSafeInteger(credits) && credits > 0).toBe(true);
+  }
+});
+
 test('трассы ссылаются на покрытия и вмещают всех игроков', () => {
   for (const track of Object.values(content.tracks)) {
     expect(Object.hasOwn(content.surfaces, track.surface)).toBe(true);

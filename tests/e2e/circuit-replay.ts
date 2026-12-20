@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import {
   content,
   playableVehicles,
@@ -96,6 +97,9 @@ export async function makeCircuitReplay(
         nitro: false,
       };
       frames.push(input);
+      // On the test server several replays are prepared concurrently. Keep
+      // processing sockets so spectator input doesn't arrive in a single burst.
+      if (frames.length % 20 === 0) await setImmediate();
       for (let tick = 0; tick < replayTicksPerFrame; tick++) {
         const previous = state;
         advanceWeather(

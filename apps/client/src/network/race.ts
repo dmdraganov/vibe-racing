@@ -1,7 +1,26 @@
 import { ErrorCode } from '@colyseus/sdk';
 import { settings, type VehicleId } from '@game/content';
-import { RaceRoomState, rooms, type RaceJoinOptions } from '@game/protocol';
+import {
+  RaceRoomState,
+  raceMessages,
+  readProfileMessage,
+  rooms,
+  type ProfileMessage,
+  type RaceJoinOptions,
+} from '@game/protocol';
 import { createGameClient } from './lobby.ts';
+
+const tokenKey = 'afterlight.profileToken';
+let temporaryToken: string | undefined;
+
+function storedToken() {
+  if (temporaryToken) return temporaryToken;
+  try {
+    return localStorage.getItem(tokenKey) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export async function connectToRace(
   name: string,
@@ -9,10 +28,12 @@ export async function connectToRace(
   code?: string
 ) {
   const client = createGameClient();
+  const profileToken = storedToken();
   const options = {
     name,
     vehicleId,
     contentVersion: settings.contentVersion,
+    ...(profileToken && { profileToken }),
   } satisfies RaceJoinOptions;
   const room = code
     ? await client.joinById(code, options, RaceRoomState)
@@ -23,6 +44,27 @@ export async function connectToRace(
 
 export type RaceConnection = Awaited<ReturnType<typeof connectToRace>>;
 
+export function listenToProfile(
+  room: RaceConnection,
+  receive: (message: ProfileMessage, temporary: boolean) => void
+) {
+  const unsubscribe = room.onMessage(raceMessages.profile, (value: unknown) => {
+    const message = readProfileMessage(value);
+    if (!message) return;
+    if (message.status === 'ready') {
+      try {
+        localStorage.setItem(tokenKey, message.token);
+        temporaryToken = undefined;
+      } catch {
+        temporaryToken = message.token;
+      }
+    }
+    receive(message, temporaryToken !== undefined);
+  });
+  room.send(raceMessages.requestProfile);
+  return unsubscribe;
+}
+
 export function raceConnectionError(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('content-version'))
@@ -31,6 +73,12 @@ export function raceConnectionError(error: unknown) {
     return 'Введите имя длиной от 1 до 16 символов.';
   if (message.includes('vehicle-id'))
     return 'Машина недоступна. Выберите другую машину.';
+  if (/profile-token|invalid-token/.test(message))
+    return 'Сервер не распознал сетевой профиль. Проверьте адрес сервера.';
+  if (message.includes('profile-unavailable'))
+    return 'Сетевые профили временно недоступны. Попробуйте позже.';
+  if (message.includes('profile-in-use'))
+    return 'Этот профиль уже в комнате. Закройте другую вкладку с заездом.';
   if (/room.*(?:is locked|is full)|no seats/i.test(message))
     return 'Комната заполнена.';
   if (

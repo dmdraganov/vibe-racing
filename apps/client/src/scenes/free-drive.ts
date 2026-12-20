@@ -11,6 +11,10 @@ import {
   createWeatherSchedule,
   advanceWeather,
   environmentAt,
+  isNightHour,
+  raceOutcome,
+  type EventOutcome,
+  type RaceResult,
 } from '@game/core';
 import { drivingAudio } from '../game/audio/driving-audio.ts';
 import {
@@ -22,8 +26,10 @@ import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
 import { createDrivingScene } from '../game/rendering/driving-scene.ts';
+import { saveLocalOutcome } from '../profiles/local.ts';
 import { createRaceHud } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
+import { refreshLocalProfile, showSoloReward } from '../ui/profile.ts';
 import type {} from './drive-observer.ts';
 
 export async function showFreeDrive(
@@ -101,6 +107,13 @@ export async function showFreeDrive(
   let previous = current;
   let paused = false;
   let snap = true;
+  let attempt: { eventId: string; nightAtStart?: boolean } | undefined;
+  let reward:
+    | {
+        outcome: EventOutcome;
+        status: 'ready' | 'saving' | 'unavailable' | 'done';
+      }
+    | undefined;
   function syncPose(state: typeof current) {
     previous = current = state;
     accrued = 0;
@@ -120,17 +133,59 @@ export async function showFreeDrive(
     if (paused) return;
     const gridPose = race.start(current);
     if (!gridPose) return;
+    // getRandomValues is also available on LAN served over HTTP.
+    const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    attempt = { eventId: `solo-${id}` };
     keyboard.setEnabled(true);
     syncPose(sim.place(gridPose, true));
     canvas.focus();
   }
 
   function continueDriving() {
+    attempt = undefined;
+    reward = undefined;
     syncPose(sim.place(race.leave()));
     results.close();
     setPaused(false);
     keyboard.setEnabled(true);
     canvas.focus();
+  }
+
+  function recordResult(result: RaceResult) {
+    if (attempt?.nightAtStart === undefined || reward) return;
+    reward = {
+      outcome: raceOutcome(
+        attempt.eventId,
+        vehicleId,
+        result,
+        attempt.nightAtStart,
+        null,
+        settings.economy
+      ),
+      status: 'ready',
+    };
+    void saveReward();
+  }
+
+  async function saveReward() {
+    const pending = reward;
+    if (!pending || pending.status === 'saving' || pending.status === 'done') {
+      return;
+    }
+    pending.status = 'saving';
+    showSoloReward('saving');
+    const saved = await saveLocalOutcome(pending.outcome);
+    pending.status = saved === 'unavailable' ? 'unavailable' : 'done';
+    if (!signal.aborted && reward === pending) {
+      showSoloReward(saved);
+    } else if (typeof saved !== 'string') refreshLocalProfile();
+  }
+
+  function abandonRace() {
+    race.markDnf();
+    const state = race.getState();
+    if (state.phase === 'results') recordResult(state.result);
+    continueDriving();
   }
 
   function setPaused(value: boolean) {
@@ -169,13 +224,19 @@ export async function showFreeDrive(
           tickRate
         );
         previous = current;
-        if (race.phase !== 'countdown') {
+        const countingDown = race.phase === 'countdown';
+        if (!countingDown) {
           current = sim.step(keyboard.input, environment.grip);
           impact = Math.max(impact, sim.impactSpeed);
         }
         race.step(previous, current);
+        const next = race.getState();
+        if (countingDown && next.phase === 'racing' && attempt) {
+          attempt.nightAtStart = isNightHour(environment.hour);
+        }
         accrued -= tick;
-        if (race.getState().phase === 'results') {
+        if (next.phase === 'results') {
+          recordResult(next.result);
           accrued = 0;
           break;
         }
@@ -234,6 +295,9 @@ export async function showFreeDrive(
   resize.observe(canvas);
 
   function exit() {
+    race.markDnf();
+    const state = race.getState();
+    if (state.phase === 'results') recordResult(state.result);
     events.abort();
     pauseMenu.close();
     results.close();
@@ -295,7 +359,7 @@ export async function showFreeDrive(
   pauseMenu
     .querySelector('#exit-drive')!
     .addEventListener('click', exit, { signal });
-  abandonButton.addEventListener('click', continueDriving, { signal });
+  abandonButton.addEventListener('click', abandonRace, { signal });
   startButton.addEventListener('click', startRace, { signal });
   results.addEventListener(
     'cancel',
@@ -319,6 +383,9 @@ export async function showFreeDrive(
   results
     .querySelector('#exit-results')!
     .addEventListener('click', exit, { signal });
+  results
+    .querySelector('#retry-solo-save')!
+    .addEventListener('click', () => void saveReward(), { signal });
   nitro.max = settings.nitro.capacity;
   if (mode === 'time-trial') startRace();
   if (document.hidden || !document.hasFocus()) {
