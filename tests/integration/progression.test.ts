@@ -53,7 +53,7 @@ test('призы зависят от места и ночи на старте; D
   }
 });
 
-test('пять дневных финишей на время дают ровно цену 350Z', () => {
+test('пять дневных финишей на время дают ровно цену 370Z', () => {
   expect(initial).toMatchObject({ credits: 3000, ownedVehicles: ['mx5'] });
   let profile = initial;
   for (let i = 0; i < 5; i++) {
@@ -62,7 +62,7 @@ test('пять дневных финишей на время дают ровно
     profile = run.profile;
     expect(run.receipt.newRecord).toBe(i === 0);
   }
-  expect(profile.credits).toBe(playableVehicles['350z'].price);
+  expect(profile.credits).toBe(playableVehicles['370z'].price);
   expect(initial.credits).toBe(3000);
 });
 
@@ -74,7 +74,7 @@ test('личный рекорд учитывает штраф, маршрут, �
   const tuned = raceOutcome('second', 'mx5', finish, false, null, rules, '1000000');
   expect(tuned.setup).toBe('1000000');
   for (const change of [
-    { vehicleId: '350z' },
+    { vehicleId: '370z' },
     { setup: tuned.setup },
     { routeId: 'other' },
   ]) {

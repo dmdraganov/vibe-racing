@@ -167,13 +167,14 @@ test('гараж P1.2 получает базовые машины; прерыв
   );
   const normalized = {
     ...legacy,
-    garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+    ownedVehicles: ['mx5', '370z'],
+    garage: { mx5: stockVehicle(), '370z': stockVehicle() },
   };
   expect(await load(page)).toEqual(normalized);
   const upgrade = {
     eventId: 'upgrade',
     kind: 'upgrade',
-    vehicleId: '350z',
+    vehicleId: '370z',
     category: 'engine',
     level: 1,
   } as const;
@@ -190,7 +191,7 @@ test('гараж P1.2 получает базовые машины; прерыв
   );
   const damage = {
     eventId: 'evacuate',
-    vehicleId: '350z',
+    vehicleId: '370z',
     kind: 'damage',
     damage: 100,
   } as const;
@@ -205,7 +206,7 @@ test('гараж P1.2 получает базовые машины; прерыв
       credits: legacy.credits - 2300,
       garage: {
         mx5: stockVehicle(),
-        '350z': { hp: 100, levels: { engine: 1 } },
+        '370z': { hp: 100, levels: { engine: 1 } },
       },
       records: legacy.records,
     },

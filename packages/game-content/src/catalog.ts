@@ -7,15 +7,21 @@ import { bayCircuit } from './tracks/bay-circuit.ts';
 import { desert } from './tracks/desert/track.ts';
 import { forest } from './tracks/forest/track.ts';
 import { practiceYard } from './tracks/practice-yard.ts';
-import { nissan350z } from './vehicles/350z.ts';
+import { nissan370z } from './vehicles/370z.ts';
 import { gtr } from './vehicles/gtr.ts';
-import { m3 } from './vehicles/m3.ts';
+import { m3G80 } from './vehicles/m3-g80.ts';
 import { muscle } from './vehicles/muscle.ts';
 import { mx5 } from './vehicles/mx5.ts';
 import { sport } from './vehicles/sport.ts';
-import { supra } from './vehicles/supra.ts';
+import { porsche911Gt3Rs } from './vehicles/911-gt3-rs-992.ts';
 
-export const playableVehicles = { mx5, m3, '350z': nissan350z, supra, gtr } as const;
+export const playableVehicles = {
+  mx5,
+  'm3-g80': m3G80,
+  '370z': nissan370z,
+  '911-gt3-rs-992': porsche911Gt3Rs,
+  gtr,
+} as const;
 export type VehicleId = keyof typeof playableVehicles;
 export const defaultVehicleId = mx5.id satisfies VehicleId;
 

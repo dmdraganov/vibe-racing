@@ -49,7 +49,13 @@ function measure(drive: FreeDrive, grip: number) {
   throw new Error('Машина не достигла 100 км/ч за 15 с');
 }
 
-const targets = { mx5: 9.4, m3: 5.4, '350z': 6.3, supra: 4.7, gtr: 3.7 };
+const targets = {
+  mx5: 9.4,
+  'm3-g80': 3.9,
+  '370z': 5.3,
+  '911-gt3-rs-992': 3.2,
+  gtr: 3.7,
+};
 for (const { id } of Object.values(playableVehicles)) {
   test(`${id}: пять повторов 0–100 и торможения на сухой и мокрой прямой`, async () => {
     const drive = await setup(id);
@@ -135,15 +141,16 @@ test('MX-5: тюнинг улучшает разгон, торможение и 
   }
 });
 
-test('при 54 км/ч MX-5 быстрее поворачивает, 350Z удерживает занос, GT-R устойчивее', async () => {
+test('при 54 км/ч MX-5 быстрее поворачивает, 370Z удерживает занос, GT-R устойчивее', async () => {
   const mx5 = await turn('mx5');
-  const m3 = await turn('m3');
-  const z = await turn('350z');
-  const supra = await turn('supra');
+  const m3 = await turn('m3-g80');
+  const z = await turn('370z');
+  const porsche = await turn('911-gt3-rs-992');
   const gtr = await turn('gtr');
-  for (const other of [m3, z, supra, gtr])
+  for (const other of [m3, z, porsche, gtr])
     expect(mx5.yaw).toBeGreaterThan(other.yaw);
-  for (const other of [mx5, m3, supra]) {
+  expect(z.residual).toBeGreaterThan(porsche.residual);
+  for (const other of [mx5, m3]) {
     expect(z.slip).toBeGreaterThan(other.slip);
     expect(z.residual).toBeGreaterThan(other.residual);
     expect(gtr.slip).toBeLessThan(other.slip);

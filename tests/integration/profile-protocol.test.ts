@@ -23,7 +23,7 @@ test('клиент принимает только согласованный г
   ).toEqual(message);
   for (const change of [
     { ownedVehicles: ['mx5', 'mx5'] },
-    { ownedVehicles: ['m3'] },
+    { ownedVehicles: ['m3-g80'] },
     { garage: { mx5: { ...car, hp: 0 } } },
     { garage: { mx5: { ...car, hp: 101 } } },
     { garage: { mx5: { ...car, levels: { ...car.levels, engine: 4 } } } },

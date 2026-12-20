@@ -83,7 +83,7 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     await applyMigrations();
     const history = 'SELECT * FROM __drizzle_migrations ORDER BY id';
     const before = (await database.query(history)).rows;
-    expect(before).toHaveLength(3);
+    expect(before).toHaveLength(4);
     await applyMigrations();
     expect((await database.query(history)).rows).toEqual(before);
     expect(success(await store.login()).profile.credits).toBe(3000);
@@ -133,7 +133,8 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     const { profile: legacy, token, receipt } = await legacyDatabase();
     const profile = {
       ...legacy,
-      garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+      ownedVehicles: ['mx5', '370z'],
+      garage: { mx5: stockVehicle(), '370z': stockVehicle() },
     };
     expect(await store.login(token)).toBe('unavailable');
     await applyMigrations();
@@ -174,7 +175,8 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     expect(await store.login(token)).toEqual({
       profile: {
         ...profile,
-        garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+        ownedVehicles: ['mx5', '370z'],
+        garage: { mx5: stockVehicle(), '370z': stockVehicle() },
       },
       token,
     });
@@ -209,13 +211,67 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     expect(await store.settle(profile.profileId, outcome)).toEqual(saved);
   });
 
+  test('смена ID сохраняет машины, HP, улучшения и идемпотентность, но не переносит рекорды', async () => {
+    await applyMigrations();
+    const { profile, token } = success(await store.login());
+    const ids = ['m3', '350z', 'supra'];
+    for (const [index, id] of ids.entries()) {
+      await database.query(
+        'INSERT INTO afterlight_player_vehicles (profile_id, vehicle_id, position, hp, engine) VALUES ($1,$2,$3,70,2)',
+        [profile.profileId, id, index + 1]
+      );
+    }
+    await database.query(
+      'INSERT INTO afterlight_records VALUES ($1,$2,$3,$4,$5)',
+      [profile.profileId, 'bay-circuit', 'supra', 'stock', 100]
+    );
+    const command = {
+      eventId: randomUUID(),
+      kind: 'buy',
+      vehicleId: '350z',
+    } as const;
+    await database.query(
+      'INSERT INTO afterlight_event_receipts VALUES ($1,$2,$3)',
+      [
+        profile.profileId,
+        command.eventId,
+        { command, delta: -10000, balance: profile.credits, evacuated: false },
+      ]
+    );
+    // Reproduce a database immediately before the data-only migration.
+    await database.query(
+      'DELETE FROM __drizzle_migrations WHERE id = (SELECT max(id) FROM __drizzle_migrations)'
+    );
+    await applyMigrations();
+    await applyMigrations();
+    const migrated = success(await store.login(token)).profile;
+    expect(migrated.ownedVehicles).toEqual([
+      'mx5',
+      'm3-g80',
+      '370z',
+      '911-gt3-rs-992',
+    ]);
+    for (const id of migrated.ownedVehicles.slice(1)) {
+      expect(migrated.garage[id]).toMatchObject({
+        hp: 70,
+        levels: { engine: 2 },
+      });
+    }
+    expect(migrated.records).toEqual({ 'bay-circuit:supra:stock': 100 });
+    expect(
+      success(
+        await store.garage(profile.profileId, { ...command, vehicleId: '370z' })
+      ).profile
+    ).toEqual(migrated);
+  });
+
   test('покупка, тюнинг и урон сохраняются однократно вместе с балансом', async () => {
     await applyMigrations();
     const {
       profile: { profileId },
       token,
     } = success(await store.login());
-    const vehicleId = '350z';
+    const vehicleId = '370z';
     const buy = { eventId: randomUUID(), kind: 'buy', vehicleId } as const;
     expect(await store.garage(profileId, buy)).toBe('insufficient');
     const race = { ...raceOutcome(90), delta: 20000 };

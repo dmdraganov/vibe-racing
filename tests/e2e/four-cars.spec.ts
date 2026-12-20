@@ -46,7 +46,7 @@ for (const quality of qualities) {
       await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await prepareDrive(player, quality);
       if (storm) {
-        const vehicles = ['gtr', 'supra', 'm3', '350z'] as const;
+        const vehicles = ['gtr', '911-gt3-rs-992', 'm3-g80', '370z'] as const;
         await chooseCar(player, vehicles[index]!);
       }
       await player.locator('#online-name').fill(names[index]!);

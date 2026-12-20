@@ -21,14 +21,29 @@ const profileId = 'solo';
 type StoredProfile = Omit<PlayerProfile, 'garage'> &
   Partial<Pick<PlayerProfile, 'garage'>>;
 
+// Replaced vehicle slots retain ownership and upgrades, not their old race records.
+function replacementId(id: string): string {
+  switch (id) {
+    case 'm3':
+      return 'm3-g80';
+    case '350z':
+      return '370z';
+    case 'supra':
+      return '911-gt3-rs-992';
+    default:
+      return id;
+  }
+}
+
 // P1.2 stored only ownership. Persist the normalized profile on the next write.
 function normalize(profile: StoredProfile | undefined): PlayerProfile {
   if (!profile) return createProfile(profileId, settings.economy);
   return {
     ...profile,
+    ownedVehicles: profile.ownedVehicles.map(replacementId),
     garage: Object.fromEntries(
       profile.ownedVehicles.map((id) => [
-        id,
+        replacementId(id),
         profile.garage?.[id] ?? stockVehicle(),
       ])
     ),
@@ -140,7 +155,17 @@ async function save<
         try {
           const previous: EventReceipt | GarageReceipt | undefined =
             receipt.result;
-          settlement = settle(normalize(profile.result), previous);
+          const normalizedReceipt =
+            previous && 'command' in previous
+              ? {
+                  ...previous,
+                  command: {
+                    ...previous.command,
+                    vehicleId: replacementId(previous.command.vehicleId),
+                  },
+                }
+              : previous;
+          settlement = settle(normalize(profile.result), normalizedReceipt);
           if (typeof settlement !== 'string' && !previous) {
             profiles.put(settlement.profile, profileId);
             receipts.add(settlement.receipt, receiptKey);

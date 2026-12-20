@@ -24,7 +24,7 @@ function settle(
 }
 
 test('покупка добавляет серийную машину и списывает цену один раз', () => {
-  const buy = { ...mx5, vehicleId: '350z', kind: 'buy' } as const;
+  const buy = { ...mx5, vehicleId: '370z', kind: 'buy' } as const;
   expect(settle(initial, buy)).toBe('insufficient');
   expect(settle(initial, { ...buy, vehicleId: 'sport' })).toBe('invalid');
   expect(settle(initial, { ...buy, kind: 'damage', damage: 1 })).toBe('invalid');
@@ -32,8 +32,8 @@ test('покупка добавляет серийную машину и спи�
   if (typeof result === 'string') throw new Error(result);
   expect(result.profile).toMatchObject({
     credits: 0,
-    ownedVehicles: ['mx5', '350z'],
-    garage: { mx5: stockVehicle(), '350z': stockVehicle() },
+    ownedVehicles: ['mx5', '370z'],
+    garage: { mx5: stockVehicle(), '370z': stockVehicle() },
   });
   expect(settle(result.profile, buy, result.receipt)).toEqual(result);
   expect(settle(result.profile, { ...buy, eventId: 'again' })).toBe('invalid');

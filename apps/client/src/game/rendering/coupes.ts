@@ -8,7 +8,7 @@ const carbon = 0x191927;
 
 // Longitudinal stations in the common shell's coordinates, rear to front.
 export const coupes = {
-  m3: {
+  'm3-g80': {
     rear: -1.32,
     roofBack: -0.83,
     roofFront: 0.22,
@@ -19,7 +19,7 @@ export const coupes = {
     taper: 0.035,
     spokes: 12,
   },
-  '350z': {
+  '370z': {
     rear: -1.76,
     roofBack: -0.46,
     roofFront: 0.03,
@@ -30,7 +30,7 @@ export const coupes = {
     taper: 0.076,
     spokes: 6,
   },
-  supra: {
+  '911-gt3-rs-992': {
     rear: -1.6,
     roofBack: -0.73,
     roofFront: -0.12,
@@ -64,7 +64,7 @@ export function cabin(
     coupes[id];
   const waist = 0.754 + belt;
   const roof = id === 'gtr' ? trim : paint;
-  const tint = id === '350z' ? 0x394765 : 0x344961;
+  const tint = id === '370z' ? 0x394765 : 0x344961;
   // Each pair of adjacent stations shares its window and pillar edges.
   const profile = [
     [rear, waist - 0.05, 0.71],
@@ -108,7 +108,7 @@ export function cabin(
         return [x + u * (s * 0.736 - x), y + u * (waist - 0.07 - y), z];
       };
       // Wide sail panel on the fastbacks, slim rear quarter on the saloon.
-      const pillar = i === 0 ? (id === 'm3' ? 0.42 : 0.75) : 0;
+      const pillar = i === 0 ? (id === 'm3-g80' ? 0.42 : 0.75) : 0;
       if (pillar)
         paint.grid(2, 2, enamel, (u, v) => side(u, v * pillar), s < 0);
       glass.grid(
@@ -119,7 +119,7 @@ export function cabin(
         s < 0
       );
       if (i === 2)
-        trim.bar(carbon, side(0, 0), side(1, 0), id === 'm3' ? 0.042 : 0.022);
+        trim.bar(carbon, side(0, 0), side(1, 0), id === 'm3-g80' ? 0.042 : 0.022);
       trim.bar(carbon, side(0, 0), side(0, 1), 0.015);
     }
   }
@@ -151,8 +151,8 @@ export function coupeTrim(
   brakes: Surface
 ) {
   const y = 0.674 + coupes[id].belt;
-  if (id === 'supra' || id === 'gtr') {
-    const high = id === 'supra';
+  if (id === '911-gt3-rs-992' || id === 'gtr') {
+    const high = id === '911-gt3-rs-992';
     const wing = high ? paint : trim;
     const color = high ? enamel : carbon;
     const top = high ? 1.155 : 1.095;
@@ -195,7 +195,7 @@ export function coupeTrim(
           1
         );
       }
-    } else if (id === '350z') {
+    } else if (id === '370z') {
       for (const offset of [0, 0.063]) {
         brakes.bar(
           enamel,
@@ -204,7 +204,7 @@ export function coupeTrim(
           0.025
         );
       }
-    } else if (id === 'm3') {
+    } else if (id === 'm3-g80') {
       trim.oval(carbon, [x, y, -1.984], [0.218, 0.077, 0.029], 0.28);
       for (const dy of [-0.032, 0.032]) {
         brakes.oval(enamel, [x, y + dy, -2.014], [0.199, 0.018, 0.012], 0.28);
@@ -221,7 +221,7 @@ export function coupeTrim(
         brakes.oval(enamel, [x + dx, y, -2.018], [0.046, 0.062, 0.016], 0.75);
       }
     }
-    const rise = id === '350z' ? 0.095 : id === 'm3' ? 0 : 0.04;
+    const rise = id === '370z' ? 0.095 : id === 'm3-g80' ? 0 : 0.04;
     const h = 0.51 + coupes[id].belt;
     lights.bar(
       0xffefd2,

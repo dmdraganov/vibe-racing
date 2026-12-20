@@ -16,7 +16,7 @@ const tickRate = settings.physics.tickRate;
 const entrants = ['a', 'b', 'c', 'd'].map((id) => ({
   id,
   name: id,
-  vehicleId: id === 'd' ? '350z' : 'm3',
+  vehicleId: id === 'd' ? '370z' : 'm3-g80',
   position: start,
 }));
 
@@ -173,13 +173,13 @@ test('четыре участника получают места по итог�
     ['d', null],
   ]);
   expect(race.results[2]).toMatchObject({
-    vehicleId: 'm3',
+    vehicleId: 'm3-g80',
     penaltySeconds: settings.race.resetPenaltySeconds,
     completedLaps: 2,
   });
   expect(race.results[3]).toMatchObject({
     id: 'd',
-    vehicleId: '350z',
+    vehicleId: '370z',
     status: 'dnf',
   });
   expect(race.results[2]!.elapsedSeconds).toBeLessThan(

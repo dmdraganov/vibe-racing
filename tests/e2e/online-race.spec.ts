@@ -450,7 +450,7 @@ test('четыре разных машины проходят два круга 
   request,
 }) => {
   test.setTimeout(120_000);
-  const ids = ['gtr', '350z', 'm3', 'supra'] as const;
+  const ids = ['gtr', '370z', 'm3-g80', '911-gt3-rs-992'] as const;
   const players = [
     page,
     ...(await Promise.all(ids.slice(1).map(() => newGuest(page)))),

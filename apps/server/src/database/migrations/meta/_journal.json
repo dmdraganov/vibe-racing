@@ -22,6 +22,13 @@
       "when": 1797726427378,
       "tag": "0002_garage",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797780046031,
+      "tag": "0003_vehicle_ids",
+      "breakpoints": true
     }
   ]
 }

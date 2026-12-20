@@ -58,7 +58,7 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 11,
+  contentVersion: 12,
   economy: {
     initialCredits: 3000,
     initialVehicle: mx5.id,

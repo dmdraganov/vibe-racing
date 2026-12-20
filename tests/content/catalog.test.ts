@@ -24,7 +24,33 @@ test('выбор ограничен пятью игровыми машинами
   expect(content.vehicles).toBe(playableVehicles);
   expect(defaultVehicleId).toBe('mx5');
   expect(playableVehicles[defaultVehicleId].price).toBe(0);
-  const classes = { mx5: 'C', m3: 'B', '350z': 'B', supra: 'A', gtr: 'S' };
+  expect(playableVehicles['m3-g80'].name).toBe('BMW M3 G80');
+  expect(playableVehicles['370z'].name).toBe('Nissan 370Z');
+  expect(playableVehicles['911-gt3-rs-992'].name).toBe(
+    'Porsche 911 GT3 RS 992'
+  );
+  expect(playableVehicles['m3-g80']).toMatchObject({
+    horsepower: 510,
+    drivetrain: 'RWD',
+    physics: { mass: 1730, topSpeed: 250 / 3.6 },
+  });
+  expect(playableVehicles['370z']).toMatchObject({
+    horsepower: 328,
+    drivetrain: 'RWD',
+    physics: { mass: 1496, topSpeed: 250 / 3.6 },
+  });
+  expect(playableVehicles['911-gt3-rs-992']).toMatchObject({
+    horsepower: 525,
+    drivetrain: 'RWD',
+    physics: { mass: 1450, topSpeed: 296 / 3.6 },
+  });
+  const classes = {
+    mx5: 'C',
+    'm3-g80': 'A',
+    '370z': 'B',
+    '911-gt3-rs-992': 'S',
+    gtr: 'S',
+  };
   expect(Object.keys(playableVehicles).sort()).toEqual(
     Object.keys(classes).sort()
   );
@@ -33,9 +59,20 @@ test('выбор ограничен пятью игровыми машинами
     expect(vehicle.class).toBe(classes[vehicle.id]);
     expect(vehicle.physics.handbrakeGrip).toBeLessThan(1);
   }
-  const invalid = ['sport', 'muscle', 'constructor', '__proto__', 'MX5', null, 350, ['mx5']];
-  for (const id of invalid)
-    expect(isVehicleId(id)).toBe(false);
+  const invalid = [
+    'm3',
+    '350z',
+    'supra',
+    'sport',
+    'muscle',
+    'constructor',
+    '__proto__',
+    'MX5',
+    null,
+    350,
+    ['mx5'],
+  ];
+  for (const id of invalid) expect(isVehicleId(id)).toBe(false);
 });
 
 test('награды определены для всех мест и привязаны к игровой трассе', () => {
@@ -43,7 +80,11 @@ test('награды определены для всех мест и привя
   expect(rules.initialVehicle).toBe(defaultVehicleId);
   expect(Object.hasOwn(content.circuits, rules.routeId)).toBe(true);
   expect(rules.prizes).toHaveLength(settings.maxPlayers);
-  for (const credits of [rules.initialCredits, rules.timeTrial, ...rules.prizes]) {
+  for (const credits of [
+    rules.initialCredits,
+    rules.timeTrial,
+    ...rules.prizes,
+  ]) {
     expect(Number.isSafeInteger(credits) && credits > 0).toBe(true);
   }
 });

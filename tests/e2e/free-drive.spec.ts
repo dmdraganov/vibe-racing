@@ -32,23 +32,23 @@ test('выбор машины, отмена и повторный вход бе�
       'false'
     );
   }
-  await options.filter({ hasText: playableVehicles['350z'].name }).click();
+  await options.filter({ hasText: playableVehicles['370z'].name }).click();
   await expect(page.locator('#garage-quote')).toContainText('Не хватает');
   await expect(page.locator('#garage-purchase:disabled')).toHaveCount(1);
   await expect(page.locator('#garage [value="select"]')).toBeHidden();
   await page.keyboard.press('Escape');
 
   const profile = createProfile('solo', settings.economy);
-  profile.credits = playableVehicles['350z'].price;
+  profile.credits = playableVehicles['370z'].price;
   await seedGarage(page, profile);
   await page.locator('#choose-car').click();
   await page.locator('#garage-tabs [value="shop"]').click();
-  await options.filter({ hasText: playableVehicles['350z'].name }).click();
+  await options.filter({ hasText: playableVehicles['370z'].name }).click();
   await page.locator('#garage-purchase').click();
   await expect(page.locator('#garage-balance')).toHaveText('Баланс: 0 кр.');
   await page.locator('#garage [value="select"]').click();
   await expect(page.locator('#selected-car')).toHaveText(
-    playableVehicles['350z'].name
+    playableVehicles['370z'].name
   );
   await page.locator('#choose-car').click();
   await options.filter({ hasText: playableVehicles.mx5.name }).click();
@@ -56,12 +56,12 @@ test('выбор машины, отмена и повторный вход бе�
   await page.locator('#play').click();
   await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 20_000 });
   await expect(page.locator('#drive-car')).toHaveText(
-    playableVehicles['350z'].name
+    playableVehicles['370z'].name
   );
   await page.keyboard.press('Escape');
   await page.locator('#exit-drive').click();
   await expect(page.locator('#selected-car')).toHaveText(
-    playableVehicles['350z'].name
+    playableVehicles['370z'].name
   );
   await chooseCar(page, 'mx5');
   await page.locator('#time-trial').click();

@@ -285,13 +285,13 @@ test('сетевой профиль переживает смену имени, 
     await page.locator('#garage-tabs [value="shop"]').click();
     const nissan = page
       .locator('#garage-options button')
-      .filter({ hasText: '350Z' });
+      .filter({ hasText: '370Z' });
     await nissan.click();
     await page.locator('#garage-purchase').click();
     await expect(page.locator('#garage-status')).toContainText('куплена');
     await page.locator('#garage [value="select"]').click();
     await balance(page, 0);
-    await expect(page.locator('#drive-car')).toContainText('350Z');
+    await expect(page.locator('#drive-car')).toContainText('370Z');
     await page.locator('#exit-drive').click();
     await enter(page, 'Мира');
     await balance(page, 0);

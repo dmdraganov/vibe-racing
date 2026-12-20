@@ -1,19 +1,19 @@
 import type { VehicleConfig } from '../types/vehicle.ts';
 
-export const nissan350z = {
-  id: '350z',
-  name: 'Nissan 350Z',
+export const nissan370z = {
+  id: '370z',
+  name: 'Nissan 370Z',
   class: 'B',
   drivetrain: 'RWD',
-  horsepower: 285,
+  horsepower: 328,
   price: 10000,
   physics: {
-    mass: 1500,
-    width: 1.82,
-    length: 4.31,
-    acceleration: 6.7,
-    braking: 9.6,
-    topSpeed: 210 / 3.6,
+    mass: 1496,
+    width: 1.845,
+    length: 4.265,
+    acceleration: 7.2,
+    braking: 9.8,
+    topSpeed: 250 / 3.6,
     reverseSpeed: 12,
     steeringRate: 1.55,
     steeringResponse: 5,
