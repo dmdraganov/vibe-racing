@@ -129,6 +129,7 @@
 }
 
 .garage-stage canvas {
+  filter: var(--scene-brightness, none);
   position: absolute;
   inset: 0;
   width: 100%;

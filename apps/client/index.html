@@ -448,6 +448,17 @@
                   <output for="render-scale"></output>
                 </div>
                 <p id="resolution"></p>
+                <div class="scale-row">
+                  <label for="brightness">Яркость</label>
+                  <input
+                    type="range"
+                    id="brightness"
+                    min="50"
+                    max="150"
+                    step="5"
+                  />
+                  <output for="brightness"></output>
+                </div>
                 <div class="display-row">
                   <label
                     >Лимит FPS
@@ -493,7 +504,11 @@
                 <p id="display-support" role="status"></p>
               </fieldset>
               <fieldset>
-                <legend>Эффекты</legend>
+                <legend>Освещение и отражения</legend>
+                <div class="graphics-options" id="lighting-options"></div>
+              </fieldset>
+              <fieldset>
+                <legend>Погода и эффекты</legend>
                 <div class="graphics-options" id="effect-options"></div>
               </fieldset>
             </section>

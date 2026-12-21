@@ -60,6 +60,10 @@ body:has(#preferences[open])
   max-width: 32ch;
 }
 
+.scale-row + .display-row {
+  margin-top: 0.2rem;
+}
+
 .display-row {
   align-items: center;
   justify-content: space-between;

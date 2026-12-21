@@ -22,6 +22,7 @@
 }
 
 #drive-canvas {
+  filter: var(--scene-brightness, none);
   display: block;
   width: 100%;
   height: 100%;

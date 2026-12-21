@@ -76,7 +76,7 @@ export function createDisplay(scene: Scene) {
     let mode = graphics.aa;
     if (mode === 'msaa4' && caps.maxMSAASamples < 4) mode = 'msaa2';
     if (mode === 'msaa2' && caps.maxMSAASamples < 2) mode = 'fxaa';
-    const glow = graphics.environment === 'high';
+    const glow = graphics.bloom === 'on';
     if (aa !== mode || bloom !== glow) {
       aa = mode;
       bloom = glow;

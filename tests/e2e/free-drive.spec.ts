@@ -210,6 +210,9 @@ test('настройки сохраняются, каналы звука и ма
   await page.getByRole('button', { name: 'Настройки' }).click();
   await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
   await page.locator('#render-scale').fill('70');
+  await page.locator('#brightness').fill('50');
+  await expect(page.locator('#drive-canvas')).toHaveCSS('filter', 'brightness(0.5)');
+  await expect(page.locator('#preferences')).toHaveCSS('filter', 'none');
   await expect.poll(width).toBe(630);
   await page.getByRole('radio', { name: 'Высокая' }).check();
   await expect.poll(width).toBe(630);
@@ -260,11 +263,26 @@ test('старый профиль получает 100%, ручная графи
   const open = page.getByRole('button', { name: 'Настройки' });
   const scale = page.locator('#render-scale');
   const cars = page.locator('#graphics-cars');
+  const brightness = page.locator('#brightness');
+  const flashes = page.locator('#graphics-flashes');
+  const reflections = page.locator('#graphics-reflections');
+  const bloom = page.locator('#graphics-bloom');
   await open.click();
   await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
   await expect(scale).toHaveValue('100');
   await scale.fill('125');
+  await brightness.fill('115');
+  await expect(page.locator('#menu-car')).toHaveCSS(
+    'filter',
+    /^brightness\(1\.15\) drop-shadow\(/
+  );
+  await flashes.selectOption('off');
+  await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
   await cars.selectOption('high');
+  await expect(reflections).toHaveValue('low');
+  await reflections.selectOption('medium');
+  await bloom.selectOption('on');
+  await expect(page.locator('#graphics-environment')).toHaveValue('low');
   await page.locator('#fps-limit').selectOption('30');
   await page.locator('#show-fps').check();
   await page.reload();
@@ -274,13 +292,28 @@ test('старый профиль получает 100%, ручная графи
   );
   await expect(scale).toHaveValue('125');
   await expect(cars).toHaveValue('high');
+  await expect(brightness).toHaveValue('115');
+  await expect(page.locator('.garage-stage canvas')).toHaveCSS(
+    'filter',
+    'brightness(1.15)'
+  );
+  await expect(flashes).toHaveValue('off');
+  await expect(bloom).toHaveValue('on');
+  await expect(reflections).toHaveValue('medium');
   await expect(page.locator('#graphics-shadows')).toHaveValue('off');
   await page.getByRole('radio', { name: 'Средняя' }).check();
   await expect(cars).toHaveValue('medium');
+  await expect(bloom).toHaveValue('off');
+  await expect(brightness).toHaveValue('115');
+  await expect(flashes).toHaveValue('off');
   await expect(scale).toHaveValue('125');
   await expect(page.locator('#fps-limit')).toHaveValue('30');
   await expect(page.locator('#show-fps')).toBeChecked();
   await page.locator('#reset-graphics').click();
+  await expect(page.locator('#drive-canvas')).toHaveCSS('filter', 'none');
+  await expect(page.locator('#menu-car')).toHaveCSS('filter', /^drop-shadow\(/);
+  await expect(brightness).toHaveValue('100');
+  await expect(flashes).toHaveValue('normal');
   await expect(scale).toHaveValue('100');
   await expect(page.locator('#master')).toHaveValue('46');
 });

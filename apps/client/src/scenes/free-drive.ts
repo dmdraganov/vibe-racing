@@ -344,7 +344,7 @@ export async function showFreeDrive(
         ? { clouds: 0, downpour: 0, storm: 0, lightning: 0, ...preview }
         : environment,
       paused || state.phase === 'results' ? 0 : dt,
-      preferences.graphics,
+      preferences,
       [pose],
       preview?.particles
     );

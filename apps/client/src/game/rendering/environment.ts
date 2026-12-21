@@ -10,7 +10,11 @@ import type { Environment } from '@game/core';
 import type { RoadGraph, Position } from '@game/content';
 import { createRain, type WeatherCar } from '../effects/rain.ts';
 import { addSky, addWater, roadLighting } from './bay-surfaces.ts';
-import { preset, type Graphics } from '../../settings/graphics.ts';
+import {
+  flashIntensity,
+  preset,
+  type Graphics,
+} from '../../settings/graphics.ts';
 import type { SceneDetail } from './detail.ts';
 import { lightScene } from './lighting.ts';
 import { trackReflections } from './bay-reflections.ts';
@@ -104,12 +108,14 @@ export function createEnvironment(
   let lastDistance: Graphics['distance'] | undefined;
   let lastWetRoad: Graphics['wetRoad'] | undefined;
   let lastEnvironment: Graphics['environment'] | undefined;
+  let lastFlash: number | undefined;
   let lights = 0;
   let shadowStrength = 0;
 
   function updateLight(
-    { hour, wetness, clouds, downpour, storm: severity, lightning }: Lighting,
-    { distance, wetRoad }: Graphics
+    { hour, wetness, clouds, downpour, storm: severity }: Lighting,
+    { distance, wetRoad }: Graphics,
+    lightning: number
   ) {
     const range = ranges[distance];
     const angle = ((hour - 12) * Math.PI) / 12;
@@ -175,11 +181,15 @@ export function createEnvironment(
   function updateEnvironment(
     light: Lighting,
     dt: number,
-    graphics: Graphics,
+    {
+      graphics,
+      flashes,
+    }: { graphics: Graphics; flashes: keyof typeof flashIntensity },
     cars: readonly WeatherCar[],
     showParticles = true
   ) {
-    const { hour, wetness, clouds, downpour, storm, lightning } = light;
+    const { hour, wetness, clouds, downpour, storm } = light;
+    const lightning = light.lightning * flashIntensity[flashes];
     // Several display frames can share one server snapshot or a paused clock.
     if (
       hour !== last?.hour ||
@@ -187,12 +197,13 @@ export function createEnvironment(
       clouds !== last.clouds ||
       downpour !== last.downpour ||
       storm !== last.storm ||
-      lightning !== last.lightning ||
+      lightning !== lastFlash ||
       graphics.distance !== lastDistance ||
       graphics.wetRoad !== lastWetRoad ||
       graphics.environment !== lastEnvironment
     ) {
-      updateLight(light, graphics);
+      updateLight(light, graphics, lightning);
+      lastFlash = lightning;
       glow(lights, wetness, graphics.environment !== 'low');
       lastEnvironment = graphics.environment;
       last = light;
@@ -232,7 +243,7 @@ export function createEnvironment(
   updateEnvironment(
     { hour: 17.4, wetness: 0, clouds: 0, downpour: 0, storm: 0, lightning: 0 },
     0,
-    preset('medium'),
+    { graphics: preset('medium'), flashes: 'normal' },
     []
   );
   return updateEnvironment;

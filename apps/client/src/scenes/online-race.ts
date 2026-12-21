@@ -468,7 +468,7 @@ export async function showOnlineRace(
       now - lastRender < 250
     )
       return;
-    render.updateEnvironment(environment, dt, preferences.graphics, [
+    render.updateEnvironment(environment, dt, preferences, [
       { ...snapshot, ...pose },
       ...markers,
     ]);

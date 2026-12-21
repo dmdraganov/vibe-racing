@@ -1,5 +1,6 @@
 import {
   choices,
+  flashes,
   levels,
   limits,
   preset,
@@ -48,15 +49,15 @@ const details: Record<keyof Graphics, [string, string]> = {
   ],
   environment: [
     'Окружение',
-    'На каком расстоянии пальмы и мастерские переходят на упрощённые модели.',
+    'Дальность детализации пальм и мастерских. На среднем и высоком уровне видны ореолы фонарей.',
   ],
   cars: [
     'Автомобили',
-    'На каком расстоянии видны мелкие детали отделки машин.',
+    'Дальность детализации кузова, колёс, зерна краски и капель воды.',
   ],
   shadows: [
     'Тени',
-    'Дальность теней фонарей. При отключении исчезают и тени машин.',
+    'Тени машин и фонарей. На высоком уровне добавляются солнечные тени окружения.',
   ],
   aa: [
     'Сглаживание',
@@ -66,7 +67,18 @@ const details: Record<keyof Graphics, [string, string]> = {
     'Фильтрация текстур',
     'Чёткость дорожного покрытия вдали и под острым углом.',
   ],
-  wetRoad: ['Блики на асфальте', 'Яркость бликов на мокрой дороге.'],
+  reflections: [
+    'Отражения на авто',
+    'На кузове отражаются до двух фонарей на среднем уровне и до четырёх на высоком. На низком остаются отражения окружения.',
+  ],
+  wetRoad: [
+    'Отражения на дороге',
+    'Яркость бликов и отражений на мокром асфальте.',
+  ],
+  bloom: [
+    'Свечение',
+    'Мягкое свечение вокруг ярких участков изображения во время езды.',
+  ],
   rain: [
     'Плотность дождя',
     'Число видимых капель. Сцепление остаётся прежним.',
@@ -80,6 +92,7 @@ const details: Record<keyof Graphics, [string, string]> = {
 
 const labels = {
   off: 'Выкл.',
+  on: 'Вкл.',
   fxaa: 'FXAA',
   msaa2: 'MSAA 2×',
   msaa4: 'MSAA 4×',
@@ -92,14 +105,25 @@ function optionText(id: keyof Graphics, value: Graphics[keyof Graphics]) {
   const index = levels.indexOf(value);
   if (id === 'distance' || id === 'rain')
     return ['Низкая', 'Средняя', 'Высокая'][index]!;
-  if (id === 'wetRoad' || id === 'spray')
+  if (id === 'reflections') return ['Низкие', 'Средние', 'Высокие'][index]!;
+  if (id === 'wetRoad' || id === 'spray' || id === 'particles')
     return ['Слабые', 'Средние', 'Сильные'][index]!;
-  if (id === 'particles') return ['Слабый', 'Средний', 'Сильный'][index]!;
   return ['Низкое', 'Среднее', 'Высокое'][index]!;
 }
 
 function bindGraphics(dialog: HTMLDialogElement) {
   const scale = required(dialog, '#render-scale', 'input');
+  const brightness = required(dialog, '#brightness', 'input');
+  const brightnessLabel = required(dialog, 'output[for="brightness"]', 'output');
+  const lightning = document.createElement('select');
+  lightning.id = 'graphics-flashes';
+  const flashLabels = { off: 'Выкл.', reduced: 'Слабые', normal: 'Обычные' };
+  for (const value of flashes)
+    lightning.add(new Option(flashLabels[value], value));
+  lightning.oninput = () => {
+    const value = flashes[lightning.selectedIndex];
+    if (value) current.flashes = value;
+  };
   const limit = required(dialog, '#fps-limit', 'select');
   const fps = required(dialog, '#show-fps', 'input');
   const fullscreen = required(dialog, '#fullscreen', 'input');
@@ -121,6 +145,13 @@ function bindGraphics(dialog: HTMLDialogElement) {
     scaleLabel.value = `${current.renderScale}%`;
     resolutionLabel.textContent = `${width} × ${height} · Профиль графики не меняет масштаб.`;
   }
+  function applyBrightness() {
+    brightnessLabel.value = `${current.brightness}%`;
+    document.documentElement.style.setProperty(
+      '--scene-brightness',
+      current.brightness === 100 ? '' : `brightness(${current.brightness}%)`
+    );
+  }
   function sync() {
     const selected = profile(current.graphics);
     for (const { level, input } of radios) input.checked = level === selected;
@@ -128,6 +159,9 @@ function bindGraphics(dialog: HTMLDialogElement) {
     for (const [id, control] of options)
       control.value = String(current.graphics[id]);
     scale.valueAsNumber = current.renderScale;
+    brightness.valueAsNumber = current.brightness;
+    applyBrightness();
+    lightning.value = current.flashes;
     fps.checked = current.showFps;
     limit.value = String(current.fpsLimit);
     resolution();
@@ -144,6 +178,10 @@ function bindGraphics(dialog: HTMLDialogElement) {
   scale.oninput = () => {
     current.renderScale = scale.valueAsNumber;
     resolution();
+  };
+  brightness.oninput = () => {
+    current.brightness = brightness.valueAsNumber;
+    applyBrightness();
   };
   new MutationObserver(resolution).observe(canvas, {
     attributes: true,
@@ -170,6 +208,18 @@ function bindGraphics(dialog: HTMLDialogElement) {
       current.graphics = preset(level);
       sync();
     };
+  function addControl(
+    group: string,
+    select: HTMLSelectElement,
+    title: string,
+    hint: string
+  ) {
+    const label = document.createElement('label');
+    label.append(title, select);
+    label.title = hint;
+    select.setAttribute('aria-description', hint);
+    byId(group, dialog).append(label);
+  }
   for (const id of Object.keys(choices) as (keyof Graphics)[]) {
     const select = document.createElement('select');
     select.id = `graphics-${id}`;
@@ -185,15 +235,20 @@ function bindGraphics(dialog: HTMLDialogElement) {
       };
       sync();
     };
-    const label = document.createElement('label');
-    const [title, hint] = details[id];
-    label.append(title, select);
-    label.title = hint;
-    select.setAttribute('aria-description', hint);
-    const effect = ['wetRoad', 'rain', 'spray', 'particles'].includes(id);
-    byId(effect ? 'effect-options' : 'detail-options', dialog).append(label);
+    const group = ['reflections', 'wetRoad', 'bloom'].includes(id)
+      ? 'lighting-options'
+      : ['rain', 'spray', 'particles'].includes(id)
+        ? 'effect-options'
+        : 'detail-options';
+    addControl(group, select, ...details[id]);
     options.set(id, select);
   }
+  addControl(
+    'effect-options',
+    lightning,
+    'Вспышки молний',
+    'Яркость вспышек во время грозы. На гром, погоду и сцепление не влияет.'
+  );
   const reset = required(dialog, '#reset-graphics', 'button');
   reset.onclick = () => {
     Object.assign(current, screenSettings({}));
@@ -240,6 +295,7 @@ export function bindPreferences() {
     'audio-panel': 'Общая громкость влияет и на музыку, и на эффекты.',
     'render-scale':
       'Чем выше масштаб, тем чётче изображение и больше нагрузка на видеокарту.',
+    brightness: 'Меняет яркость всей 3D-картинки. При 100% изображение остаётся исходным. Яркость интерфейса не меняется.',
     'fps-limit': 'Ограничивает число кадров в секунду.',
     'show-fps': 'Показывает текущую частоту кадров во время езды.',
     fullscreen: 'Развернуть игру на весь экран.',

@@ -76,7 +76,11 @@ export function trackReflections(
     if (sum) skyline.set(height / sum, blocks / sum, windows / sum);
 
     const count =
-      detail.carQuality === 'high' ? 4 : detail.carQuality === 'medium' ? 2 : 0;
+      detail.reflections === 'high'
+        ? 4
+        : detail.reflections === 'medium'
+          ? 2
+          : 0;
     if (!count || detail.runningLights < 0.005) return;
     distances.fill(40 * 40);
     for (const [x, y, z] of fixtures) {

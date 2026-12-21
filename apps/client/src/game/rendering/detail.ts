@@ -10,6 +10,7 @@ export class SceneDetail {
   readonly lighting = new BayLighting();
   wetness = 0;
   carQuality: Graphics['cars'] = 'medium';
+  reflections: Graphics['reflections'] = 'medium';
   runningLights = 0;
   private readonly palms = new Set<Mesh>();
   private readonly trim = new Set<Mesh>();
@@ -42,7 +43,8 @@ export class SceneDetail {
     return carThresholds.length;
   }
 
-  update({ environment, cars }: Graphics) {
+  update({ environment, cars, reflections }: Graphics) {
+    this.reflections = reflections;
     this.carQuality = cars;
     this.carScale = scale[cars];
     // Each registered mesh has one distance threshold, so ordering is fixed.
