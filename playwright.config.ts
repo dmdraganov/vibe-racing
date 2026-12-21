@@ -9,7 +9,7 @@ const profiles = process.env.E2E_PROFILES === '1';
 if (profiles && !process.env.TEST_DATABASE_URL)
   throw new Error('Для E2E_PROFILES требуется отдельная TEST_DATABASE_URL');
 const network =
-  /\/(lobby|online-race|online-profiles|room-acceptance|four-cars)\.spec\.ts$/;
+  /\/(online-race|online-profiles|room-acceptance|four-cars)\.spec\.ts$/;
 const special =
   /\/(online-profiles|room-acceptance|world-acceptance|four-cars|bay-reference|production(-flow)?)\.spec\.ts$/;
 const selected = [
@@ -54,7 +54,7 @@ export default defineConfig({
         ],
       ]
     : 'list',
-  // Only solo tests can run alongside the shared lobby. Never overlap benchmarks.
+  // Never run benchmarks concurrently with other tests.
   workers: dedicated || offline ? 1 : 2,
   projects: dedicated
     ? [

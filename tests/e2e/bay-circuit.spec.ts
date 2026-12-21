@@ -29,7 +29,7 @@ test.use({
     : { width: 800, height: 500 },
 });
 
-const title = 'MX-5 проходит два круга без лобби и возвращается к старту';
+const title = 'MX-5 проходит два круга без игрового сервера и возвращается к старту';
 if (lighting) {
   for (const quality of qualities) {
     test(`${title} · ${quality}`, ({ page }, testInfo) =>
@@ -187,7 +187,6 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
 
   if (quality) await prepareDrive(page, quality);
   else await page.goto('/');
-  await expect(page.locator('#lobby-status')).toContainText('Лобби недоступно');
   await page.getByRole('button', { name: 'Заезд на время' }).click();
   await expect(page.locator('canvas[aria-label="Bay Circuit"]')).toBeFocused();
   const clock = page.locator('#race-time');

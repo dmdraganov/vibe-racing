@@ -3,9 +3,9 @@
 ## Целевая структура `src`
 
 - `main.ts` — запуск, `app.config.ts` — конфигурация сервера.
-- `rooms` — комнаты Colyseus: `lobby.room.ts` — лобби, `race.room.ts` — заезд.
+- `rooms` — комнаты Colyseus: `race.room.ts` — заезд.
 - `modules` — авторизация, профили, история заездов и рейтинги.
-- `database` — доступ к PostgreSQL. Лобби должно работать без БД.
+- `database` — доступ к PostgreSQL. При пустом `DATABASE_URL` комнаты работают без сохранения сетевого прогресса.
 
 ## PostgreSQL
 

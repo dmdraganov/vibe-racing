@@ -80,7 +80,7 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 15,
+  contentVersion: 16,
   economy: {
     initialCredits: 3000,
     initialVehicle: defaultVehicleId,

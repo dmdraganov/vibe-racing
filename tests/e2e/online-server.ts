@@ -4,7 +4,6 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { isVehicleId, playableVehicles, settings } from '@game/content';
 import { advanceWeather, idleDrivingInput, stockVehicle } from '@game/core';
 import { rooms } from '@game/protocol';
-import { LobbyRoom } from '../../apps/server/src/rooms/lobby.room.ts';
 import { RaceRoom } from '../../apps/server/src/rooms/race.room.ts';
 import {
   makeCircuitReplay,
@@ -221,7 +220,6 @@ const server = defineServer({
   greet: false,
   transport: new WebSocketTransport(),
   rooms: {
-    [rooms.lobby]: defineRoom(LobbyRoom),
     [rooms.race]: defineRoom(TestRaceRoom),
   },
   express(app) {

@@ -1,4 +1,3 @@
-import { connect } from './game.ts';
 import { openAudio } from './game/audio/driving-audio.ts';
 import { bindPreferences } from './ui/preferences.ts';
 import { bindLocalGarage } from './scenes/local-garage.ts';
@@ -10,7 +9,6 @@ import type { RaceConnection } from './network/race.ts';
 import './style.css';
 import './menus.css';
 
-const status = required(document, '#lobby-status', 'output');
 const menu = required(document, '#main-menu');
 const play = required(menu, '#play', 'button');
 const timeTrial = required(menu, '#time-trial', 'button');
@@ -101,15 +99,6 @@ function beginLaunch(button: HTMLButtonElement) {
 function showOnlineMessage(message = '') {
   onlineStatus.value = message;
   onlineStatus.hidden = !message;
-}
-
-if (scenario) {
-  status.value = 'Одиночный тест времени и погоды';
-} else {
-  connect(status).catch((error) => {
-    console.error(error);
-    status.value = 'Лобби недоступно. Обновите страницу.';
-  });
 }
 
 async function enterDrive(

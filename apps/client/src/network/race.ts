@@ -1,4 +1,4 @@
-import { ErrorCode } from '@colyseus/sdk';
+import { Client, ErrorCode } from '@colyseus/sdk';
 import { settings, type VehicleId } from '@game/content';
 import {
   RaceRoomState,
@@ -8,7 +8,6 @@ import {
   type ProfileMessage,
   type RaceJoinOptions,
 } from '@game/protocol';
-import { createGameClient } from './lobby.ts';
 
 const tokenKey = 'afterlight.profileToken';
 let temporaryToken: string | undefined;
@@ -27,7 +26,9 @@ export async function connectToRace(
   vehicleId: VehicleId,
   code?: string
 ) {
-  const client = createGameClient();
+  const client = new Client(
+    import.meta.env.DEV ? `${location.origin}/game` : location.origin
+  );
   const profileToken = storedToken();
   const options = {
     name,

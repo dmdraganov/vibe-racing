@@ -325,12 +325,20 @@ declare global {
 }
 
 test(
-  'свободная езда запускается без лобби и принимает управление',
+  'свободная езда запускается без обращения к игровому серверу и принимает управление',
   { tag: '@smoke' },
   async ({ page }) => {
     test.setTimeout(60_000);
+    const gameRequests: string[] = [];
+    await page.route(
+      (url) => url.pathname.startsWith('/game/'),
+      (route) => {
+        gameRequests.push(route.request().url());
+        return route.abort();
+      }
+    );
     await page.goto('/');
-    await expect(page.getByRole('status')).toContainText('Лобби недоступно');
+    await expect(page.locator('#selected-car')).toHaveText(/\S/);
     await page.getByRole('button', { name: 'Свободная езда' }).click();
     const canvas = page.locator('#drive-canvas');
     await expect(canvas).toBeFocused();
@@ -339,6 +347,7 @@ test(
     ).toBeVisible();
     const map = page.getByRole('img', { name: 'Мини-карта Afterlight Bay' });
     await expect(map).toBeVisible();
+    expect(gameRequests).toEqual([]);
     await expect(
       page.getByRole('button', { name: 'Начать заезд' })
     ).toBeVisible();
