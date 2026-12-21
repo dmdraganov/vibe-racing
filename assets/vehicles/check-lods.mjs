@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { limits, vehicleIds, vehicleProfile } from './registry.mjs';
 
-const sources = { '370z': 'Nissan-370Z', mx5: 'Mazda-MX5-ND' };
-const limits = [40_000, 16_000, 6_000, 2_000];
 const lights = ['headlights', 'taillights', 'brake_lights'];
 const origin = [0, 0, 0];
 
@@ -114,19 +113,20 @@ function compare(model, source) {
   }
 }
 
-for (const [id, original] of Object.entries(sources)) {
+for (const id of vehicleIds) {
+  const { source: original, files } = vehicleProfile(id);
   const dir = `assets/vehicles/${id}`;
   let source;
   try {
-    source = inspect(`${dir}/${original}.glb`);
+    source = inspect(`${dir}/${original}`);
   } catch (error) {
     console.error(`${original}: ${error.message}`);
     process.exitCode = 1;
     continue;
   }
   let previous = source.triangles;
-  for (const [level, limit] of limits.entries()) {
-    const file = `${id}-lod${level}.glb`;
+  for (const [level, file] of files.entries()) {
+    const limit = limits[level];
     try {
       const model = inspect(`${dir}/${file}`);
       const before = previous;

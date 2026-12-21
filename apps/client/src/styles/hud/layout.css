@@ -1,0 +1,103 @@
+#fps-counter {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.5rem;
+  padding: 0.1rem 0.35rem;
+  color: #76ffed;
+  background: #101321cc;
+  font: bold 0.8rem monospace;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.free-drive {
+  --hud-inset: clamp(0.75rem, 3.5vmin, 3rem);
+  --gauge: clamp(8rem, min(29vh, 23vw), 21rem);
+  --display: 'Roboto Condensed', system-ui, sans-serif;
+  --shadow: 0 2px 2px #101321, 0 1px 10px #101321;
+  --stripes: linear-gradient(90deg, #ffc778 33%, #ff866c 33% 66%, #ed518a 66%);
+  position: relative;
+  height: 100svh;
+  overflow: hidden;
+}
+
+#drive-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.drive-header,
+.drive-footer {
+  position: absolute;
+  inset-inline: var(--hud-inset);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--shadow);
+}
+
+.drive-header {
+  top: var(--hud-inset);
+  align-items: start;
+}
+
+.drive-footer {
+  bottom: var(--hud-inset);
+  align-items: end;
+}
+
+#pause-drive {
+  pointer-events: auto;
+  padding: 0.4em 0.7em;
+  font-size: 0.85rem;
+  background-color: #161a29a8;
+  border: 0;
+  border-radius: 0;
+}
+
+#pause-drive:hover {
+  background: #161a29;
+}
+
+.location {
+  font: italic 800 clamp(1rem, 2.4vmin, 1.6rem)/1.2 var(--display);
+}
+
+#world-clock {
+  margin-inline-start: 0.65em;
+  color: #ffc078;
+}
+
+.location::before,
+.race-message::after,
+.free-drive dialog h2::after {
+  content: '';
+  display: block;
+  width: 3.4rem;
+  height: 0.28rem;
+  transform: skewX(-24deg);
+  background: var(--stripes);
+  margin: 0.3em 0;
+}
+
+@media (max-width: 720px) {
+  #pause-drive {
+    position: absolute;
+    right: 0;
+    font-size: 0.72rem;
+  }
+
+  .race-hud:not([hidden]) + #pause-drive {
+    top: 7em;
+  }
+}
+
+@media (max-height: 450px) {
+  .free-drive {
+    --gauge: 7rem;
+  }
+}

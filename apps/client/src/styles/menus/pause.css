@@ -1,0 +1,20 @@
+.free-drive dialog {
+  border: 0;
+  border-top: 4px solid #ff866c;
+  background: #11111eee;
+}
+
+.free-drive dialog h2 {
+  font: italic 800 2rem/1 var(--display);
+  margin: 0 0 0.65em;
+  letter-spacing: -0.03em;
+}
+
+#pause-menu {
+  margin-left: 6vw;
+  width: min(23rem, 75vw);
+}
+
+#pause-menu button {
+  text-align: left;
+}

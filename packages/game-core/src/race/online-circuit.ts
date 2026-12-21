@@ -1,12 +1,13 @@
 import type { RaceSettings, RoadPose } from '@game/content';
 import type { Circuit } from '../tracks/circuit.ts';
-import { createCircuitRace, type RaceResult } from './circuit-race.ts';
-
-interface Point {
-  x: number;
-  y?: number;
-  z: number;
-}
+import {
+  createRacer,
+  crossing,
+  inStartZone,
+  type Point,
+  type RaceResult,
+} from './circuit-race.ts';
+import { createRaceClock, type RaceClock } from './clock.ts';
 
 interface Entrant {
   id: string;
@@ -27,88 +28,58 @@ export function createOnlineCircuit(
   rules: RaceSettings,
   tickRate: number
 ) {
-  type Phase = 'free-drive' | 'countdown' | 'racing' | 'results';
-  const activation = createCircuitRace(circuit, rules, tickRate);
   const racers = new Map<
     string,
     {
       name: string;
       vehicleId: string;
       grid: number;
-      race: ReturnType<typeof createCircuitRace>;
+      race: ReturnType<typeof createRacer>;
       position: Point;
     }
   >();
-  const countdownTicks = Math.round(rules.countdownSeconds * tickRate);
-  const timeoutTicks = Math.round(rules.timeoutSeconds * tickRate);
-  const waitTicks = Math.round(rules.finishWaitSeconds * tickRate);
-  let phase: Phase = 'free-drive';
-  let ticks = 0;
-  let deadline = timeoutTicks;
+  let clock: RaceClock | undefined;
   let results: OnlineResult[] = [];
+  const finish = circuit.gates.at(-1)!;
+  const canExpireInFirstFinishStep = rules.finishWaitSeconds * tickRate < 1;
 
-  function getResult(race: ReturnType<typeof createCircuitRace>) {
-    const state = race.getState();
-    return state.phase === 'results' ? state.result : undefined;
+  function eligible(position: Point) {
+    return inStartZone(circuit, rules, position);
+  }
+
+  function classified(): OnlineResult[] {
+    return [...racers]
+      .flatMap(([id, { name, vehicleId, grid, race }]) =>
+        race.result
+          ? [{ grid, result: { ...race.result, id, name, vehicleId } }]
+          : []
+      )
+      .sort(
+        ({ result: a, grid: gridA }, { result: b, grid: gridB }) =>
+          (a.totalSeconds ?? Infinity) - (b.totalSeconds ?? Infinity) ||
+          (a.status === 'finished' ? a.elapsedSeconds - b.elapsedSeconds : 0) ||
+          gridA - gridB
+      )
+      .map(({ result }, index) => ({
+        ...result,
+        place: result.status === 'finished' ? index + 1 : null,
+      }));
   }
 
   function finishIfDone() {
-    if (ticks >= deadline) {
-      for (const { race } of racers.values()) race.markDnf();
-    }
-    if ([...racers.values()].some(({ race }) => race.phase !== 'results'))
-      return;
-    results = [...racers]
-      .map(([id, { name, vehicleId, grid, race }]) => ({
-        ...getResult(race)!,
-        id,
-        name,
-        vehicleId,
-        grid,
-      }))
-      .sort(
-        (a, b) =>
-          (a.totalSeconds ?? Infinity) - (b.totalSeconds ?? Infinity) ||
-          (a.status === 'finished' ? a.elapsedSeconds - b.elapsedSeconds : 0) ||
-          a.grid - b.grid
-      )
-      .map(
-        (
-          {
-            id,
-            name,
-            vehicleId,
-            status,
-            completedLaps,
-            elapsedSeconds,
-            penaltySeconds,
-            totalSeconds,
-          },
-          index
-        ) => ({
-          id,
-          name,
-          vehicleId,
-          status,
-          completedLaps,
-          elapsedSeconds,
-          penaltySeconds,
-          totalSeconds,
-          place: status === 'finished' ? index + 1 : null,
-        })
-      );
-    phase = 'results';
+    for (const { race } of racers.values()) if (!race.result) return;
+    results = classified();
   }
 
   function clear() {
     racers.clear();
     results = [];
-    phase = 'free-drive';
+    clock = undefined;
   }
 
   return {
-    get phase() {
-      return phase;
+    get phase(): 'free-drive' | 'countdown' | 'racing' | 'results' {
+      return results.length ? 'results' : (clock?.phase ?? 'free-drive');
     },
     get results(): readonly OnlineResult[] {
       return results;
@@ -117,13 +88,12 @@ export function createOnlineCircuit(
       return racers.size;
     },
     get elapsedSeconds() {
-      return phase === 'countdown' ? 0 : ticks / tickRate;
+      return clock?.elapsedSeconds ?? 0;
     },
     get remainingSeconds() {
-      if (phase === 'countdown') return (countdownTicks - ticks) / tickRate;
-      return phase === 'racing' ? (deadline - ticks) / tickRate : 0;
+      return results.length ? 0 : (clock?.remainingSeconds ?? 0);
     },
-    inStartZone: activation.canStart,
+    inStartZone: eligible,
     stateOf(id: string) {
       return racers.get(id)?.race.getState();
     },
@@ -132,71 +102,79 @@ export function createOnlineCircuit(
     },
     start(entrants: readonly Entrant[]): Map<string, RoadPose> | undefined {
       if (
-        phase !== 'free-drive' ||
+        clock ||
         entrants.length < 2 ||
         entrants.length > circuit.spawnPoints.length ||
         new Set(entrants.map(({ id }) => id)).size !== entrants.length ||
-        entrants.some(({ position }) => !activation.canStart(position))
+        entrants.some(({ position }) => !eligible(position))
       )
         return;
       const poses = new Map<string, RoadPose>();
-      entrants.forEach(({ id, name, vehicleId, position }, grid) => {
-        const race = createCircuitRace(circuit, rules, tickRate);
-        poses.set(id, race.start(position, grid)!);
-        racers.set(id, { name, vehicleId, grid, race, position });
-      });
-      phase = 'countdown';
-      ticks = 0;
-      deadline = timeoutTicks;
+      clock = createRaceClock(rules, tickRate);
+      for (const [grid, { id, name, vehicleId }] of entrants.entries()) {
+        const pose = circuit.spawnPoints[grid]!;
+        const [x, y, z] = pose.position;
+        const race = createRacer(circuit, rules, clock, pose);
+        poses.set(id, pose);
+        racers.set(id, { name, vehicleId, grid, race, position: { x, y, z } });
+      }
       return poses;
     },
     step(move: (id: string) => readonly [Point, Point]) {
-      if (phase !== 'countdown' && phase !== 'racing') return;
-      ticks++;
+      if (!clock || results.length || !clock.advance()) return;
+      const moves: {
+        race: ReturnType<typeof createRacer>;
+        before: Point;
+        after: Point;
+      }[] = [];
       for (const [id, entrant] of racers) {
-        const { race, position } = entrant;
-        if (race.phase === 'results') continue;
-        const [before, after] =
-          phase === 'racing' ? move(id) : [position, position];
+        const { race } = entrant;
+        if (race.result) continue;
+        const [before, after] = move(id);
         entrant.position = after;
+        moves.push({ race, before, after });
+      }
+      if (canExpireInFirstFinishStep) {
+        // A sub-step waiting period can expire in the leader's own step.
+        const finishFraction = ({ before, after }: (typeof moves)[number]) => {
+          if (after.hp === 0) return Infinity;
+          const hit = crossing(finish, before, after);
+          return hit?.forward ? hit.fraction : Infinity;
+        };
+        moves.sort((a, b) => finishFraction(a) - finishFraction(b));
+      }
+      for (const { race, before, after } of moves) {
         race.step(before, after);
-        if (getResult(race)?.status === 'finished') {
-          deadline = Math.min(deadline, ticks + waitTicks);
-        }
       }
-      if (phase === 'countdown') {
-        if (ticks === countdownTicks) {
-          phase = 'racing';
-          ticks = 0;
-        }
-      } else {
-        finishIfDone();
+      if (clock.expired) {
+        for (const { race } of moves) race.markDnf();
       }
+      finishIfDone();
     },
     withdraw(id: string) {
-      if (phase === 'countdown') {
+      if (!clock || results.length) return;
+      if (clock.phase === 'countdown') {
         if (racers.delete(id) && racers.size < 2) clear();
-      } else if (phase === 'racing' && racers.has(id)) {
-        racers.get(id)!.race.markDnf();
+      } else {
+        racers.get(id)?.race.markDnf();
         finishIfDone();
       }
     },
     reset(id: string) {
-      return racers.get(id)?.race.reset();
+      const entrant = racers.get(id);
+      const pose = entrant?.race.reset();
+      if (entrant && pose) {
+        const [x, y, z] = pose.position;
+        entrant.position = { x, y, z };
+      }
+      return pose;
     },
     positions() {
+      const finished = (results.length ? results : classified()).filter(
+        ({ status }) => status === 'finished'
+      );
       const ranked = [...racers].flatMap(([id, { race, position, grid }]) => {
         const state = race.getState();
-        if (state.phase === 'results' && state.result.status === 'finished') {
-          return [
-            {
-              id,
-              grid,
-              progress: Infinity,
-              distance: state.result.totalSeconds!,
-            },
-          ];
-        }
         if (state.phase !== 'racing') return [];
         return [
           {
@@ -215,10 +193,12 @@ export function createOnlineCircuit(
         (a, b) =>
           b.progress - a.progress || a.distance - b.distance || a.grid - b.grid
       );
-      return new Map(ranked.map(({ id }, index) => [id, index + 1]));
+      return new Map(
+        [...finished, ...ranked].map(({ id }, index) => [id, index + 1])
+      );
     },
     clearResults() {
-      if (phase === 'results') clear();
+      if (results.length) clear();
     },
   };
 }

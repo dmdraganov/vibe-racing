@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorCode, Room, ServerError, type Client } from '@colyseus/core';
+import { Room, type Client } from '@colyseus/core';
 import {
   content,
+  defaultRace,
   isVehicleId,
   playableVehicles,
   settings,
@@ -11,15 +12,14 @@ import {
 import {
   advanceWeather,
   buildRoadWorld,
-  canRepair,
+  damageStep,
   createProfile,
   createFreeDrive,
   createOnlineCircuit,
   createWeatherSchedule,
   environmentAt,
-  idleDrivingInput,
   isNightHour,
-  nearestRepair,
+  repairDecision,
   raceOutcome,
   setupKey,
   settleEvent,
@@ -29,64 +29,43 @@ import {
   type PlayerProfile,
 } from '@game/core';
 import {
-  isInputPacket,
   raceMessages,
   raceNetwork,
   readGarageRequest,
-  readRaceJoin,
   RacePlayerState,
-  RaceResultState,
   RaceRoomState,
-  type InputFrame,
   type GarageRequest,
-  type InputPacket,
-  type ProfileMessage,
-  type RaceJoinOptions,
   type RacePlayer,
   type RaceRoomSnapshot,
 } from '@game/protocol';
 import { profiles } from '../modules/players/profiles.ts';
-import { SessionGarage } from './garage.ts';
-import { pendingProfileWrite } from './profile-writes.ts';
-import { RaceSettlements, type RaceSaveProgress } from './race-settlements.ts';
+import { reportFailure } from '../diagnostics.ts';
+import { DriverInput } from './driver-input.ts';
+import {
+  authenticate,
+  ProfileSession,
+  type RaceAuth,
+} from './race-profiles.ts';
+import { publishRace, startGrid } from './race-snapshot.ts';
+import { RaceSettlements } from './race-settlements.ts';
 
-const config = content.circuits['bay-circuit'];
-const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
+const config = defaultRace.track;
+const circuit = buildRoadWorld(defaultRace.world, config);
 const tickRate = settings.physics.tickRate;
 const tickMs = 1000 / tickRate;
-const inputTimeoutTicks = Math.ceil(raceNetwork.inputTimeoutMs / tickMs);
 
 interface DriverSession {
   id: string;
   player: RacePlayer;
-  account: ProfileLogin;
+  account: ProfileSession;
   changing: boolean;
   actionTokens: number;
   lastAction: number;
   evacuation?: RoadPose;
-  profileRequested: boolean;
   drive: FreeDrive;
   participant: boolean;
-  queued: InputPacket[];
-  held: InputFrame;
-  receivedSeq: number;
-  lastInputTick: number;
-  inputTokens: number;
-  tokenTime: number;
+  input: DriverInput;
   lastReset: number;
-}
-
-interface ProfileLogin {
-  garage: SessionGarage;
-  token: string | null;
-  revision: number;
-}
-
-interface RaceAuth extends Pick<
-  RaceJoinOptions<VehicleId>,
-  'name' | 'vehicleId'
-> {
-  account: ProfileLogin;
 }
 
 interface RaceProfileEvent {
@@ -120,9 +99,12 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   state = new RaceRoomState();
   private readonly drivers = new Map<string, DriverSession>();
   private readonly race = createOnlineCircuit(circuit, settings.race, tickRate);
-  private readonly settlements = new RaceSettlements((profileId, progress) =>
-    this.publishProfileProgress(profileId, progress)
-  );
+  private readonly settlements = new RaceSettlements((profileId, progress) => {
+    for (const { account } of this.drivers.values()) {
+      if (account.garage.profile.profileId === profileId)
+        account.progress(progress);
+    }
+  });
   private profileEvent: RaceProfileEvent | null = null;
   private accruedMs = 0;
   protected readonly weatherRandom = Math.random;
@@ -164,11 +146,25 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       }
     });
     this.onMessage(raceMessages.requestProfile, (client, value: unknown) => {
-      if (value == null) this.sendProfile(client);
+      const account = this.drivers.get(client.sessionId)?.account;
+      if (value == null && account)
+        account.send(
+          client,
+          this.settlements.latestFor(account.garage.profile.profileId)
+        );
     });
     this.onMessage(raceMessages.garage, (client, value: unknown) => {
       const request = readGarageRequest(value, isVehicleId);
-      if (request) void this.action(client, request);
+      if (request)
+        void this.action(client, request).catch(() => {
+          reportFailure('garage-action');
+          const session = this.drivers.get(client.sessionId);
+          if (session)
+            client.send(
+              raceMessages.garageState,
+              session.account.garage.message(request.eventId, 'unavailable')
+            );
+        });
     });
     this.startClock();
   }
@@ -183,75 +179,42 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     }, tickMs);
   }
 
-  async onAuth(_client: Client, value: unknown): Promise<RaceAuth> {
-    const options = readRaceJoin(value, settings.contentVersion, isVehicleId);
-    if (typeof options === 'string')
-      throw new ServerError(ErrorCode.AUTH_FAILED, options);
-    const { name, vehicleId, profileToken } = options;
-    if (!profiles) {
-      const profile = this.temporaryProfile();
-      return {
-        name,
-        vehicleId: profile.garage[vehicleId]
-          ? vehicleId
-          : settings.economy.initialVehicle,
-        account: {
-          garage: new SessionGarage(profile),
-          token: null,
-          revision: 0,
-        },
-      };
-    }
-    const revision = this.settlements.version;
-    let login = await profiles.login(profileToken);
-    if (typeof login !== 'string') {
-      const pending = pendingProfileWrite(login.profile.profileId);
-      if (pending) {
-        await pending;
-        login = await profiles.login(login.token);
-      }
-    }
-    if (login === 'invalid-token')
-      throw new ServerError(ErrorCode.AUTH_FAILED, 'invalid-token');
-    if (login === 'unavailable')
-      throw new ServerError(ErrorCode.AUTH_FAILED, 'profile-unavailable');
-    return {
-      name,
-      vehicleId: login.profile.garage[vehicleId]
-        ? vehicleId
-        : settings.economy.initialVehicle,
-      account: {
-        garage: new SessionGarage(login.profile),
-        token: login.token,
-        revision,
-      },
-    };
+  onAuth(_client: Client, value: unknown) {
+    return authenticate(value, () => this.temporaryProfile());
   }
 
   protected temporaryProfile() {
     return createProfile(randomUUID(), settings.economy);
   }
 
-  async onJoin(
+  async onJoin(client: Client, _value: unknown, auth: RaceAuth) {
+    const account = new ProfileSession(auth.profile, auth.token);
+    let drive: FreeDrive | undefined;
+    try {
+      await account.open(auth.returning);
+      const profile = account.garage.profile;
+      const vehicleId = profile.garage[auth.vehicleId]
+        ? auth.vehicleId
+        : settings.economy.initialVehicle;
+      drive = await prepareDrive(profile, vehicleId);
+      if (!this.clients.get(client.sessionId)) return;
+      this.addDriver(client, auth.name, vehicleId, account, drive);
+    } finally {
+      if (!this.drivers.has(client.sessionId)) {
+        account.close();
+        drive?.dispose();
+      }
+    }
+  }
+
+  private addDriver(
     client: Client,
-    _value: unknown,
-    { name, vehicleId, account }: RaceAuth
+    name: string,
+    vehicleId: VehicleId,
+    account: ProfileSession,
+    drive: FreeDrive
   ) {
     const profile = account.garage.profile;
-    const drive = await prepareDrive(profile, vehicleId);
-    if (!this.clients.get(client.sessionId)) {
-      drive.dispose();
-      return;
-    }
-    if (
-      [...this.drivers.values()].some(
-        (session) =>
-          session.account.garage.profile.profileId === profile.profileId
-      )
-    ) {
-      drive.dispose();
-      throw new ServerError(ErrorCode.AUTH_FAILED, 'profile-in-use');
-    }
     const colors = new Set(
       [...this.drivers.values()].map(({ player }) => player.color)
     );
@@ -270,15 +233,9 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       changing: false,
       actionTokens: 4,
       lastAction: performance.now(),
-      profileRequested: false,
       drive,
       participant: false,
-      queued: [],
-      held: idleDrivingInput,
-      receivedSeq: 0,
-      lastInputTick: 0,
-      inputTokens: 10,
-      tokenTime: this.state.tick,
+      input: new DriverInput(player),
       lastReset: -Infinity,
     };
     this.place(session, circuit.spawnPoints[color]!, true);
@@ -294,6 +251,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     if (!session) return;
     const oldPhase = this.race.phase;
     if (session.participant) this.race.withdraw(id);
+    session.account.close();
     session.drive.dispose();
     this.drivers.delete(id);
     this.state.players.delete(id);
@@ -303,75 +261,11 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   }
 
   onDispose() {
-    for (const { drive } of this.drivers.values()) drive.dispose();
+    for (const { drive, account } of this.drivers.values()) {
+      account.close();
+      drive.dispose();
+    }
     this.drivers.clear();
-  }
-
-  private applyProfileProgress(
-    account: ProfileLogin,
-    progress: RaceSaveProgress
-  ) {
-    const { message, revision } = progress;
-    if (message.status === 'saved' && revision > account.revision) {
-      account.garage.profile.credits = message.credits;
-      account.garage.profile.records = message.records;
-      account.revision = revision;
-    }
-  }
-
-  private sendProfile(client: Client) {
-    const session = this.drivers.get(client.sessionId);
-    if (!session) return;
-    session.profileRequested = true;
-    const account = session.account;
-    const { token, garage } = account;
-    if (!token) {
-      client.send(raceMessages.profile, {
-        status: 'offline',
-      } satisfies ProfileMessage);
-      client.send(raceMessages.garageState, garage.message());
-      return;
-    }
-    const progress = this.settlements.latestFor(garage.profile.profileId);
-    if (progress) this.applyProfileProgress(account, progress);
-    const { credits, records } = garage.profile;
-    client.send(raceMessages.profile, {
-      status: 'ready',
-      token,
-      credits,
-      records,
-    } satisfies ProfileMessage);
-    client.send(raceMessages.garageState, garage.message());
-    if (progress) {
-      const { message } = progress;
-      // Login may be newer than the receipt (for example after another room).
-      client.send(
-        raceMessages.profile,
-        message.status === 'saved' ? { ...message, credits, records } : message
-      );
-    }
-  }
-
-  private publishProfileProgress(
-    profileId: string,
-    progress: RaceSaveProgress
-  ) {
-    for (const [id, { account, profileRequested }] of this.drivers) {
-      if (account.garage.profile.profileId !== profileId) continue;
-      this.applyProfileProgress(account, progress);
-      if (profileRequested)
-        this.clients.get(id)?.send(raceMessages.profile, progress.message);
-    }
-  }
-
-  private eligible() {
-    return [...this.drivers].flatMap(([id, { player, drive, changing }]) => {
-      if (changing) return [];
-      const position = drive.getState();
-      return this.race.inStartZone(position)
-        ? [{ id, name: player.name, vehicleId: player.vehicleId, position }]
-        : [];
-    });
   }
 
   private async action(client: Client, request: GarageRequest) {
@@ -393,29 +287,51 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       session.changing ||
       garage.busy ||
       session.actionTokens < 1 ||
-      (kind === 'select' && !garage.profile.garage[vehicleId]) ||
-      (kind === 'repair' &&
-        (vehicleId !== session.player.vehicleId ||
-          !canRepair(circuit, pose) ||
-          Math.abs(pose.speed) > settings.economy.repairSpeedKmh / 3.6 ||
-          pose.hp >= 100))
+      (kind === 'select' && !garage.profile.garage[vehicleId])
     ) {
       client.send(raceMessages.garageState, garage.message(eventId, 'invalid'));
       return;
     }
     session.actionTokens--;
     session.changing = true;
+    this.publish();
     try {
       const message =
         request.kind === 'select'
           ? garage.message(eventId)
           : await garage.apply(
-              request.kind === 'repair' ? { ...request, hp: pose.hp } : request
+              request.kind === 'repair'
+                ? {
+                    kind: 'repair-request',
+                    eventId,
+                    vehicleId,
+                    hp: pose.hp,
+                    allowed:
+                      vehicleId === session.player.vehicleId &&
+                      repairDecision(
+                        circuit,
+                        pose,
+                        garage.profile.credits,
+                        settings.economy
+                      ).allowed,
+                  }
+                : request,
+              () =>
+                this.clients
+                  .get(session.id)
+                  ?.send(
+                    raceMessages.garageState,
+                    garage.message(eventId, 'unavailable')
+                  )
             );
       if (!this.drivers.has(session.id)) return;
-      if (message.status === 'repaired') {
+      if (
+        message.status === 'repaired' &&
+        vehicleId === session.player.vehicleId &&
+        pose.hp !== message.garage[vehicleId]!.hp
+      ) {
         session.drive.setHp(message.garage[vehicleId]!.hp);
-        this.clearInput(session);
+        session.input.clear();
       }
       if (
         message.status === 'ready' &&
@@ -439,10 +355,14 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
           session.drive = next;
           session.player.vehicleId = vehicleId;
           session.player.setup = setup;
-          this.clearInput(session);
+          session.input.clear();
         }
       }
-      client.send(raceMessages.garageState, message);
+      // Preparing a new drive can overlap a settlement from another room.
+      client.send(
+        raceMessages.garageState,
+        garage.message(eventId, message.status, message.delta)
+      );
     } finally {
       session.changing = false;
       if (this.drivers.has(session.id)) this.publish();
@@ -451,8 +371,8 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
 
   private requestStart(id: string) {
     if (id !== this.state.hostId || this.race.phase !== 'free-drive') return;
-    const entrants = this.eligible();
-    if (!entrants.some((entrant) => entrant.id === id)) return;
+    const entrants = startGrid(this.race, this.drivers, id);
+    if (!entrants.length) return;
     const grid = this.race.start(entrants);
     if (!grid) return;
     this.state.raceId++;
@@ -489,7 +409,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       return;
     if (!session.participant) {
       session.drive.reset();
-      this.clearInput(session);
+      session.input.clear();
     } else {
       const pose = this.race.reset(id);
       if (!pose) return;
@@ -536,19 +456,27 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       const participant = event.participants.get(result.id);
       if (!participant) continue;
       const outcome = raceOutcome(
-        event.eventId,
-        result.vehicleId,
+        {
+          event: defaultRace,
+          eventId: event.eventId,
+          vehicleId: result.vehicleId,
+          nightAtStart: event.nightAtStart,
+          setup: participant.setup,
+        },
         result,
-        event.nightAtStart,
-        result.place,
-        settings.economy,
-        participant.setup
+        { format: 'competition', place: result.place },
+        settings.economy
       );
       if (profiles) outcomes.set(participant.profileId, outcome);
       else {
         const garage = this.drivers.get(result.id)?.account.garage;
         if (!garage) continue;
-        const saved = settleEvent(garage.profile, outcome, undefined);
+        const saved = settleEvent(
+          garage.profile,
+          outcome,
+          undefined,
+          settings.economy
+        );
         if (saved === 'conflict') continue;
         garage.profile = saved.profile;
         this.clients
@@ -559,88 +487,57 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     this.settlements.save(this.state.raceId, outcomes);
   }
 
-  private clearInput(session: DriverSession) {
-    session.queued.length = 0;
-    session.held = idleDrivingInput;
-    session.player.appliedSeq = session.receivedSeq;
-    session.player.appliedSteps = 0;
-    session.player.revision++;
-  }
-
   private place(session: DriverSession, pose: RoadPose, refill = false) {
     session.drive.place(pose, refill);
-    this.clearInput(session);
+    session.input.clear();
   }
 
   protected receiveInput(id: string, value: unknown) {
     const session = this.drivers.get(id);
-    if (!session || session.changing || !isInputPacket(value)) return;
     if (
-      value.seq <= session.receivedSeq ||
-      value.revision !== session.player.revision ||
+      !session ||
+      session.changing ||
       (session.participant && this.race.stateOf(id)?.phase !== 'racing')
     )
       return;
-    const now = this.state.tick;
-    session.inputTokens = Math.min(
-      10,
-      session.inputTokens + ((now - session.tokenTime) * 45) / tickRate
-    );
-    session.tokenTime = now;
-    if (value.frames.length) {
-      if (session.inputTokens < 1) return;
-      session.inputTokens--;
-    }
-    session.receivedSeq = value.seq;
-    session.lastInputTick = this.state.tick;
-    if (!value.frames.length) {
-      session.queued.length = 0;
-      session.held = idleDrivingInput;
-      session.player.appliedSeq = value.seq;
-      session.player.appliedSteps = 0;
-    } else {
-      session.queued.push(value);
-      if (session.queued.length > 4) session.queued.shift();
-    }
+    session.input.receive(value, this.state.tick);
   }
 
   private driveStep(session: DriverSession, grip: number) {
     const { player } = session;
-    if (this.state.tick - session.lastInputTick > inputTimeoutTicks) {
-      session.queued.length = 0;
-      session.held = idleDrivingInput;
-    }
-    const packet = session.queued[0];
-    if (packet) {
-      const index = packet.seq === player.appliedSeq ? player.appliedSteps : 0;
-      session.held = packet.frames[index]!;
-      player.appliedSeq = packet.seq;
-      player.appliedSteps = index + 1;
-      if (player.appliedSteps === raceNetwork.stepsPerInput)
-        session.queued.shift();
-    }
-    const hp = session.drive.getState().hp;
-    const after = session.drive.step(session.held, grip);
-    if (after.hp < hp) {
+    const before = session.drive.getState();
+    const after = session.drive.step(session.input.next(this.state.tick), grip);
+    const { damage, evacuation } = damageStep(circuit, before, after);
+    if (damage) {
       const garage = session.account.garage;
+      const eventId = randomUUID();
       void garage
-        .apply({
-          kind: 'damage',
-          damage: hp - after.hp,
-          eventId: randomUUID(),
-          vehicleId: player.vehicleId,
-        })
+        .apply(
+          {
+            kind: 'damage',
+            damage,
+            eventId,
+            vehicleId: player.vehicleId,
+          },
+          () =>
+            this.clients
+              .get(session.id)
+              ?.send(
+                raceMessages.garageState,
+                garage.message(eventId, 'unavailable')
+              )
+        )
         .then((message) => {
           this.clients.get(session.id)?.send(raceMessages.garageState, message);
-        });
-      if (after.hp === 0) {
-        const station = nearestRepair(circuit, after);
+        })
+        .catch(() => reportFailure('damage'));
+      if (evacuation) {
         if (session.participant) {
-          session.evacuation = station;
+          session.evacuation = evacuation.pose;
           player.evacuated = true;
         }
-        session.drive.setHp(100);
-        this.place(session, station);
+        session.drive.setHp(evacuation.hp);
+        this.place(session, evacuation.pose);
       }
     }
     // The race must see the pre-evacuation state even after the car has moved.
@@ -685,7 +582,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     if (this.state.phase === 'countdown' && this.race.phase === 'racing') {
       if (this.profileEvent) this.profileEvent.nightAtStart = isNightHour(hour);
       for (const session of this.drivers.values()) {
-        if (session.participant) this.clearInput(session);
+        if (session.participant) session.input.clear();
       }
     }
     if (this.race.phase === 'results') this.saveResults();
@@ -693,58 +590,6 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   }
 
   private publish() {
-    const state = this.state;
-    state.phase = this.race.phase;
-    state.elapsedSeconds = this.race.elapsedSeconds;
-    state.remainingSeconds = this.race.remainingSeconds;
-    state.racerCount = this.race.size;
-    const eligible = this.race.phase === 'free-drive' ? this.eligible() : [];
-    state.canStart =
-      eligible.length >= 2 && eligible.some(({ id }) => id === state.hostId);
-    const positions = this.race.positions();
-    for (const [id, { player, drive, participant }] of this.drivers) {
-      const progress = participant ? this.race.stateOf(id) : undefined;
-      const { damageCooldowns, ...snapshot } = drive.snapshot();
-      Object.assign(player.car, snapshot);
-      player.car.cooldowns =
-        damageCooldowns
-          ?.map(({ barrier, ticks }) => `${barrier}:${ticks}`)
-          .join(',') ?? '';
-      player.grid = participant ? (this.race.gridOf(id) ?? -1) : -1;
-      player.status =
-        progress?.phase === 'results' && this.race.phase === 'racing'
-          ? 'waiting'
-          : (progress?.phase ?? 'free-drive');
-      player.position = participant ? (positions.get(id) ?? 0) : 0;
-      if (progress?.phase === 'racing') {
-        player.lap = progress.lap;
-        player.passedGates = progress.passedGates;
-        player.penaltySeconds = progress.penaltySeconds;
-        player.wrongWay = progress.wrongWay;
-      } else {
-        player.lap = 0;
-        player.passedGates = 0;
-        player.penaltySeconds =
-          progress?.phase === 'results' ? progress.result.penaltySeconds : 0;
-        player.wrongWay = false;
-      }
-    }
-    if (state.phase !== 'results') state.results.clear();
-    else if (!state.results.length) {
-      for (const result of this.race.results) {
-        state.results.push(
-          new RaceResultState({
-            playerId: result.id,
-            name: result.name,
-            vehicleId: result.vehicleId,
-            place: result.place ?? 0,
-            completedLaps: result.completedLaps,
-            elapsedSeconds: result.elapsedSeconds,
-            penaltySeconds: result.penaltySeconds,
-            totalSeconds: result.totalSeconds ?? 0,
-          })
-        );
-      }
-    }
+    publishRace(this.state, this.race, this.drivers);
   }
 }

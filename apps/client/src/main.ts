@@ -1,23 +1,26 @@
 import { connect } from './game.ts';
 import { openAudio } from './game/audio/driving-audio.ts';
 import { bindPreferences } from './ui/preferences.ts';
-import { bindGarage } from './ui/garage.ts';
+import { bindLocalGarage } from './scenes/local-garage.ts';
 import { refreshLocalProfile, setProfileVehicle } from './ui/profile.ts';
 import { validPlayerName } from '@game/protocol';
 import { parseDriveScenario } from './dev-drive-scenario.ts';
+import { required } from './ui/dom.ts';
+import type { RaceConnection } from './network/race.ts';
 import './style.css';
 import './menus.css';
 
-const status = document.querySelector<HTMLOutputElement>('#lobby-status')!;
-const menu = document.querySelector<HTMLElement>('#main-menu')!;
-const play = menu.querySelector<HTMLButtonElement>('#play')!;
-const timeTrial = menu.querySelector<HTMLButtonElement>('#time-trial')!;
-const errorMessage = menu.querySelector<HTMLElement>('#drive-error')!;
-const drive = document.querySelector<HTMLElement>('#free-drive')!;
-const online = menu.querySelector<HTMLFormElement>('#online-form')!;
-const playerName = online.querySelector<HTMLInputElement>('#online-name')!;
-const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
-const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
+const status = required(document, '#lobby-status', 'output');
+const menu = required(document, '#main-menu');
+const play = required(menu, '#play', 'button');
+const timeTrial = required(menu, '#time-trial', 'button');
+const errorMessage = required(menu, '#drive-error');
+const launchError = errorMessage.textContent;
+const drive = required(document, '#free-drive');
+const online = required(menu, '#online-form', 'form');
+const playerName = required(online, '#online-name', 'input');
+const joinCode = required(online, '#join-code', 'input');
+const onlineStatus = required(online, '#online-status', 'output');
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
 const params = import.meta.env.DEV
   ? new URLSearchParams(location.search)
@@ -33,14 +36,18 @@ const scenario =
   typeof requestedScenario === 'object' ? requestedScenario : undefined;
 if (typeof requestedScenario === 'string') console.warn(requestedScenario);
 bindPreferences();
-const canvas = menu.querySelector('canvas')!;
+const canvas = required(menu, 'canvas', 'canvas');
 let preview:
   | ReturnType<typeof import('./game/rendering/preview.ts').createPreview>
   | undefined;
-const selectedVehicle = bindGarage((id) => {
-  setProfileVehicle(id);
-  preview?.show(id);
-});
+let launching = false;
+const selectedVehicle = bindLocalGarage(
+  (id) => {
+    setProfileVehicle(id);
+    preview?.show(id);
+  },
+  () => !launching
+);
 async function updatePreview() {
   if (menu.hidden) {
     preview?.dispose();
@@ -69,8 +76,26 @@ try {
   // The form still works when browser storage is disabled.
 }
 
-function setBusy(value: boolean) {
-  for (const button of buttons) button.disabled = value;
+function beginLaunch(button: HTMLButtonElement) {
+  launching = true;
+  const audio = openAudio();
+  errorMessage.hidden = true;
+  for (const control of buttons) control.disabled = true;
+  function showDrive() {
+    menu.hidden = true;
+    void updatePreview();
+    drive.hidden = false;
+  }
+  function back() {
+    void audio?.close();
+    drive.hidden = true;
+    menu.hidden = false;
+    void updatePreview();
+    for (const control of buttons) control.disabled = false;
+    launching = false;
+    button.focus();
+  }
+  return { audio, showDrive, back };
 }
 
 function showOnlineMessage(message = '') {
@@ -91,28 +116,23 @@ async function enterDrive(
   mode: 'practice' | 'time-trial',
   button: HTMLButtonElement
 ) {
-  const title = button.querySelector('span')!;
+  const title = required(button, 'span');
   const label = title.textContent;
-  const audio = openAudio();
-  errorMessage.hidden = true;
-  setBusy(true);
+  const { audio, showDrive, back } = beginLaunch(button);
   title.textContent = 'Загрузка…';
 
-  function showMenu() {
-    void audio?.close();
-    drive.hidden = true;
-    menu.hidden = false;
-    void updatePreview();
-    setBusy(false);
+  function showMenu(message?: string) {
+    back();
     title.textContent = label;
-    button.focus();
+    if (message) {
+      errorMessage.textContent = message;
+      errorMessage.hidden = false;
+    }
   }
 
   try {
     const { showFreeDrive } = await import('./scenes/free-drive.ts');
-    menu.hidden = true;
-    void updatePreview();
-    drive.hidden = false;
+    showDrive();
     await showFreeDrive(
       drive,
       mode,
@@ -123,8 +143,7 @@ async function enterDrive(
     );
   } catch (error) {
     console.error(error);
-    errorMessage.hidden = false;
-    showMenu();
+    showMenu(launchError);
   }
 }
 
@@ -136,8 +155,8 @@ timeTrial.addEventListener(
 
 online.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const button = event.submitter as HTMLButtonElement | null;
-  if (!button || button.disabled) return;
+  const button = event.submitter;
+  if (!(button instanceof HTMLButtonElement) || button.disabled) return;
   const name = playerName.value.trim();
   const code = button.id === 'join-room' ? joinCode.value.trim() : undefined;
   if (!validPlayerName(name)) {
@@ -150,25 +169,23 @@ online.addEventListener('submit', async (event) => {
     joinCode.focus();
     return;
   }
-  setBusy(true);
-  errorMessage.hidden = true;
+  const { audio, showDrive, back } = beginLaunch(button);
   showOnlineMessage('Подключение к комнате…');
-  const audio = openAudio();
-  const { connectToRace, raceConnectionError } =
-    await import('./network/race.ts');
-  let room: Awaited<ReturnType<typeof connectToRace>> | undefined;
-  function back(message?: string) {
-    void audio?.close();
-    drive.hidden = true;
-    menu.hidden = false;
-    void updatePreview();
-    setBusy(false);
+  let room: RaceConnection | undefined;
+  function leave(message?: string) {
+    back();
     showOnlineMessage(message);
-    button?.focus();
   }
   try {
+    const { connectToRace, raceConnectionError } =
+      await import('./network/race.ts');
     const vehicleId = selectedVehicle();
-    room = await connectToRace(name, vehicleId, code);
+    try {
+      room = await connectToRace(name, vehicleId, code);
+    } catch (error) {
+      leave(raceConnectionError(error));
+      return;
+    }
     const { showOnlineRace } = await import('./scenes/online-race.ts');
     try {
       localStorage.setItem('afterlight.playerName', name);
@@ -176,17 +193,15 @@ online.addEventListener('submit', async (event) => {
       // Storage is optional.
     }
     joinCode.value = room.roomId;
-    menu.hidden = true;
-    void updatePreview();
-    drive.hidden = false;
-    await showOnlineRace(drive, room, vehicleId, back, audio);
-  } catch (error) {
-    if (room?.connection.isOpen) void room.leave();
-    back(
+    showDrive();
+    await showOnlineRace(drive, room, vehicleId, leave, audio);
+  } catch {
+    leave(
       room
         ? 'Не удалось открыть онлайн-заезд. Проверьте поддержку WebGL.'
-        : raceConnectionError(error)
+        : 'Не удалось загрузить сетевой модуль. Повторите попытку.'
     );
+    if (room?.connection.isOpen) void room.leave();
   }
 });
 

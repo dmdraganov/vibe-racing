@@ -1,0 +1,18 @@
+@media (prefers-reduced-motion: no-preference) {
+  .game-modes button,
+  dialog button {
+    transition:
+      transform 0.16s ease,
+      background-color 0.16s;
+  }
+  dialog[open] form,
+  .free-drive dialog[open] {
+    animation: reveal-menu 0.18s ease-out;
+  }
+  @keyframes reveal-menu {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+}

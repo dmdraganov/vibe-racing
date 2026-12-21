@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './solo.ts';
 import type { DriveSnapshot } from '@game/core';
 
 type AudioModule =
@@ -9,10 +10,6 @@ type AudioModule =
 test('звуки машины и гонки различимы в выходном сигнале без музыки', async ({
   page,
 }) => {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.goto('/');
   await page.getByRole('button', { name: 'Настройки' }).click();
   await page.getByRole('button', { name: 'Звук', exact: true }).click();
@@ -102,10 +99,6 @@ test('звуки машины и гонки различимы в выходно
 
 if (process.env.E2E_AUDIO_SAMPLE === '1')
   test('P0.6: WAV штатного микса для прослушивания', async ({ page }, info) => {
-    await page.route(
-      (url) => url.pathname.startsWith('/game/'),
-      (route) => route.abort()
-    );
     await page.goto('/');
     await page.bringToFront();
     const { samples, rate } = await page.evaluate(async (path) => {

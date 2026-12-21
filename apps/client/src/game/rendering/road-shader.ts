@@ -4,7 +4,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
-import type { Graphics } from '../../ui/graphics.ts';
+import type { Graphics } from '../../settings/graphics.ts';
 import type { WeatherCar } from '../effects/rain.ts';
 
 const highlights = { low: 0.62, medium: 0.88, high: 1 };

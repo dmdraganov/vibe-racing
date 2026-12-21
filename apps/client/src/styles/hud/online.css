@@ -1,0 +1,124 @@
+.online-room {
+  position: absolute;
+  left: var(--hud-inset);
+  top: calc(var(--hud-inset) + max(3.2rem, 6vmin));
+  width: min(13rem, 26vw);
+  text-shadow: var(--shadow);
+  font-weight: 650;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.online-room button {
+  padding: 0.35rem 0.55rem;
+  background-color: #161a29b0;
+  border: 0;
+  border-left: 3px solid #ffc078;
+  border-radius: 0;
+}
+
+.online-room ul {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+#network-profile {
+  --profile-accent: #76ffed;
+  container-type: inline-size;
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.45rem;
+  font-size: inherit;
+}
+
+@container (max-width: 9rem) {
+  #network-profile .profile-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  #network-profile .profile-metrics div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem;
+  }
+}
+
+.drive-header:has(.race-hud:not([hidden])) + .online-room {
+  top: calc(var(--hud-inset) + max(4.5rem, 10vmin));
+}
+
+.drive-header:has(.race-hud:not([hidden]))
+  + .online-room
+  :is(button, #network-profile) {
+  display: none;
+}
+
+.drive-header:has(.race-hud:not([hidden])) + .online-room ul {
+  margin-top: 0;
+  font-size: 0.9em;
+}
+
+.online-nametags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.online-nametags span {
+  position: absolute;
+  padding: 0.12rem 0.4rem;
+  translate: -50% -100%;
+  background: #161a29bb;
+  font-weight: 700;
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 720px) {
+  .online-room {
+    font-size: 0.7rem;
+  }
+}
+
+@media (max-width: 540px) {
+  .drive-header:has(.race-hud[hidden]) + .online-room {
+    top: 31%;
+    width: 46vw;
+  }
+}
+
+@media (max-height: 450px) {
+  .online-room ul {
+    max-height: 3em;
+    overflow: auto;
+  }
+  .drive-header:has(.race-hud[hidden]) + .online-room {
+    top: 3.2rem;
+    width: 26vw;
+  }
+}
+
+@media (max-height: 390px) {
+  .online-room {
+    max-height: calc(100svh - 3.2rem - var(--gauge) - 2rem);
+    overflow-y: auto;
+  }
+  #network-profile {
+    position: fixed;
+    top: 3.2rem;
+    right: var(--hud-inset);
+    width: 27vw;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.3rem;
+    gap: 0.15rem;
+  }
+  #network-profile .profile-caption {
+    display: none;
+  }
+  #network-profile .profile-metrics div {
+    flex-wrap: wrap;
+  }
+}

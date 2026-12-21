@@ -6,21 +6,11 @@ const config = content.circuits['bay-circuit'];
 const world = buildRoadWorld(content.worlds['afterlight-bay'], config);
 
 test('будущий спринт: waterfront → docks → breakwater → headland', () => {
-  const legs = [
-    ...world.circuitSections
-      .slice(
-        0,
-        world.circuitSections.findIndex((s) => s.from === 'docks')
-      )
-      .map((s) => s.id),
-    'dockside-docks',
-    'inlet-headland',
-  ];
+  const { sections } = content.events['headland-sprint'];
   let node = 'waterfront';
   let distance = 0;
-  for (const id of legs) {
+  for (const { section: id, reverse } of sections) {
     const section = world.graph.sections.find((s) => s.id === id)!;
-    const reverse = id === 'inlet-headland';
     expect(reverse ? section.to : section.from).toBe(node);
     node = reverse ? section.from : section.to;
     distance += createRoadRoute(section.centerline, false).length;

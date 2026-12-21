@@ -1,7 +1,8 @@
 import type { RaceSettings, RoadPose } from '@game/content';
 import type { Circuit, RaceGate } from '../tracks/circuit.ts';
+import { createRaceClock, type RaceClock } from './clock.ts';
 
-interface Point {
+export interface Point {
   hp?: number;
   x: number;
   y?: number;
@@ -30,7 +31,7 @@ export type RaceState =
     }
   | { phase: 'results'; result: RaceResult };
 
-function crossing(gate: RaceGate, previous: Point, current: Point) {
+export function crossing(gate: RaceGate, previous: Point, current: Point) {
   const [x, y, z] = gate.position;
   const nx = Math.sin(gate.rotation);
   const nz = Math.cos(gate.rotation);
@@ -48,35 +49,34 @@ function crossing(gate: RaceGate, previous: Point, current: Point) {
   return { gate, fraction, forward: first < 0 };
 }
 
-export function createCircuitRace(
+export function inStartZone(
+  { start }: Circuit,
+  rules: RaceSettings,
+  { x, y = 0, z }: Point
+) {
+  return (
+    Math.abs(y - start.position[1]) <= 1 &&
+    Math.hypot(x - start.position[0], z - start.position[2]) <=
+      rules.activationRadius
+  );
+}
+
+export function createRacer(
   circuit: Circuit,
   rules: RaceSettings,
-  tickRate: number
+  clock: RaceClock,
+  gridPose: RoadPose
 ) {
-  const { gates, laps, spawnPoints, area } = circuit;
+  const { gates, laps } = circuit;
   const finish = gates[gates.length - 1]!;
-  const countdownTicks = Math.round(rules.countdownSeconds * tickRate);
-  const timeoutTicks = Math.round(rules.timeoutSeconds * tickRate);
-  let phase: RaceState['phase'] = 'free-drive';
-  let ticks = 0;
   let completedLaps = 0;
   let next = 0;
   let penaltySeconds = 0;
   let wrongWayUntil = 0;
-  let recovery = spawnPoints[0]!;
-  let result: RaceResult;
-
-  function canStart({ x, y = 0, z }: Point) {
-    return (
-      phase === 'free-drive' &&
-      Math.abs(y - finish.position[1]) <= 1 &&
-      Math.hypot(x - finish.position[0], z - finish.position[2]) <=
-        rules.activationRadius
-    );
-  }
+  let recovery = gridPose;
+  let result: RaceResult | undefined;
 
   function end(status: RaceResult['status'], elapsedSeconds: number) {
-    phase = 'results';
     result = {
       status,
       completedLaps,
@@ -88,54 +88,29 @@ export function createCircuitRace(
   }
 
   return {
-    get phase() {
-      return phase;
+    get phase(): 'countdown' | 'racing' | 'results' {
+      return result ? 'results' : clock.phase;
+    },
+    get result() {
+      return result;
     },
     getState(): RaceState {
-      switch (phase) {
-        case 'free-drive':
-          return { phase };
-        case 'countdown':
-          return {
-            phase,
-            secondsRemaining: (countdownTicks - ticks) / tickRate,
-          };
-        case 'racing':
-          return {
-            phase,
-            lap: completedLaps + 1,
-            passedGates: next,
-            nextGate: gates[next]!,
-            elapsedSeconds: ticks / tickRate,
-            penaltySeconds,
-            wrongWay: ticks < wrongWayUntil,
-          };
-        case 'results':
-          return { phase, result };
-      }
-    },
-    canStart,
-    start(at: Point, gridIndex = 0): RoadPose | undefined {
-      const gridPose = spawnPoints[gridIndex];
-      if (!gridPose || !canStart(at)) return;
-      phase = 'countdown';
-      ticks = completedLaps = next = penaltySeconds = wrongWayUntil = 0;
-      recovery = gridPose;
-      return recovery;
+      if (result) return { phase: 'results', result };
+      if (clock.phase === 'countdown')
+        return { phase: 'countdown', secondsRemaining: clock.remainingSeconds };
+      return {
+        phase: 'racing',
+        lap: completedLaps + 1,
+        passedGates: next,
+        nextGate: gates[next]!,
+        elapsedSeconds: clock.elapsedSeconds,
+        penaltySeconds,
+        wrongWay: clock.tick < wrongWayUntil,
+      };
     },
     step(previous: Point, current: Point) {
-      if (phase === 'countdown') {
-        if (++ticks === countdownTicks) {
-          phase = 'racing';
-          ticks = 0;
-        }
-        return;
-      }
-      if (phase !== 'racing') return;
-
-      ticks++;
       if (current.hp === 0) {
-        end('dnf', ticks / tickRate);
+        end('dnf', clock.elapsedSeconds);
         return;
       }
       const crossings = gates
@@ -143,8 +118,9 @@ export function createCircuitRace(
         .filter((hit) => hit !== undefined)
         .sort((a, b) => a.fraction - b.fraction);
       for (const { gate, fraction, forward } of crossings) {
+        if (!clock.accepts(fraction)) break;
         if (!forward) {
-          wrongWayUntil = ticks + 2 * tickRate;
+          wrongWayUntil = clock.tick + 2 * clock.tickRate;
           continue;
         }
         if (gate !== gates[next]) continue;
@@ -153,27 +129,67 @@ export function createCircuitRace(
         if (gate === finish) {
           next = 0;
           if (++completedLaps === laps) {
-            end('finished', (ticks - 1 + fraction) / tickRate);
+            end('finished', clock.finish(fraction));
             return;
           }
         } else {
           next++;
         }
       }
-      if (ticks >= timeoutTicks) end('dnf', ticks / tickRate);
     },
     reset(): RoadPose | undefined {
-      if (phase !== 'racing') return;
+      if (result || clock.phase !== 'racing') return;
       penaltySeconds += rules.resetPenaltySeconds;
       wrongWayUntil = 0;
       return recovery;
     },
     markDnf() {
-      if (phase === 'racing') end('dnf', ticks / tickRate);
+      if (!result && clock.phase === 'racing') end('dnf', clock.elapsedSeconds);
+    },
+  };
+}
+
+export function createCircuitRace(
+  circuit: Circuit,
+  rules: RaceSettings,
+  tickRate: number
+) {
+  let attempt:
+    { clock: RaceClock; racer: ReturnType<typeof createRacer> } | undefined;
+
+  function canStart(at: Point) {
+    return !attempt && inStartZone(circuit, rules, at);
+  }
+
+  return {
+    get phase(): RaceState['phase'] {
+      return attempt?.racer.phase ?? 'free-drive';
+    },
+    getState(): RaceState {
+      return attempt?.racer.getState() ?? { phase: 'free-drive' };
+    },
+    canStart,
+    start(at: Point, gridIndex = 0): RoadPose | undefined {
+      const pose = circuit.spawnPoints[gridIndex];
+      if (!pose || !canStart(at)) return;
+      const clock = createRaceClock(rules, tickRate);
+      attempt = { clock, racer: createRacer(circuit, rules, clock, pose) };
+      return pose;
+    },
+    step(previous: Point, current: Point) {
+      if (!attempt || attempt.racer.result || !attempt.clock.advance()) return;
+      attempt.racer.step(previous, current);
+      if (attempt.clock.expired) attempt.racer.markDnf();
+    },
+    reset() {
+      return attempt?.racer.reset();
+    },
+    markDnf() {
+      attempt?.racer.markDnf();
     },
     leave(): RoadPose {
-      phase = 'free-drive';
-      return area.spawn;
+      attempt = undefined;
+      return circuit.area.spawn;
     },
   };
 }

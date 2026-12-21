@@ -1,49 +1,48 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import {
-  content,
   isVehicleId,
   playableVehicles,
   settings,
   type VehicleId,
 } from '@game/content';
 import {
-  buildRoadWorld,
-  createFreeDrive,
   environmentAt,
-  setupKey,
+  repairDecision,
   tuneVehicle,
   type PlayerProfile,
   type RaceState,
 } from '@game/core';
-import { drivingAudio } from '../game/audio/driving-audio.ts';
 import { preferences, preferencesDialog } from '../ui/preferences.ts';
-import { bindDrivingDisplay } from './driving-display.ts';
+import { byId, required, writeText } from '../ui/dom.ts';
+import {
+  bindDrivingActions,
+  drivingSession,
+  drivingWorld,
+  prepareDrive,
+} from './driving-session.ts';
 import {
   raceMessages,
   type ProfileMessage,
   type RaceRoomSnapshot,
 } from '@game/protocol';
-import { createChaseCamera } from '../game/camera/chase-camera.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
-import { releaseScene } from '../game/rendering/release-scene.ts';
-import { createDrivingScene } from '../game/rendering/driving-scene.ts';
 import {
   createPrediction,
   createRemoteInterpolation,
 } from '../network/prediction.ts';
 import { listenToProfile, type RaceConnection } from '../network/race.ts';
-import { connectGarage } from '../network/garage.ts';
+import { bindVehicleSync } from '../network/vehicle-sync.ts';
+import { bindRoomGarage } from './room-garage.ts';
 import {
   resetNetworkProfile,
   showNetworkProfile,
   showNetworkReward,
 } from '../ui/profile.ts';
-import { createRaceHud, formatTime, repairPrompt } from '../ui/hud/race-hud.ts';
-import { createMinimap } from '../ui/hud/minimap.ts';
+import { repairPrompt } from '../ui/hud/race-hud.ts';
+import { showRoomResults } from '../ui/room-results.ts';
 import type {} from './drive-observer.ts';
 
-const config = content.circuits['bay-circuit'];
 const tickRate = settings.physics.tickRate;
 
 export async function showOnlineRace(
@@ -53,73 +52,54 @@ export async function showOnlineRace(
   onExit: (message?: string) => void,
   audio: AudioContext | undefined
 ) {
-  const circuit = buildRoadWorld(content.worlds['afterlight-bay'], config);
+  const circuit = drivingWorld();
   const vehicle = playableVehicles[vehicleId];
-  let drive = await createFreeDrive(
-    settings.physics,
-    circuit.area,
-    vehicle.physics,
-    settings.nitro,
-    content.surfaces[config.surface].grip
-  );
+  let drive = await prepareDrive(circuit, {
+    physics: vehicle.physics,
+    nitro: settings.nitro,
+  });
   if (!room.connection.isOpen) {
     drive.dispose();
     onExit('Связь с комнатой потеряна. Войдите заново по коду.');
     return;
   }
-  const find = (id: string) => screen.querySelector<HTMLElement>(`#${id}`)!;
-  const canvas = screen.querySelector<HTMLCanvasElement>('#drive-canvas')!;
+  const find = (id: string) => byId(id, screen);
   const localId = room.sessionId;
-  const render = (() => {
-    try {
-      return createDrivingScene(
-        canvas,
-        circuit,
-        vehicleId,
-        room.state.players?.get(localId)?.color
-      );
-    } catch (error) {
-      drive.dispose();
-      throw error;
-    }
-  })();
-  const { engine, scene } = render;
-  let car = render.car;
-  const camera = createChaseCamera(
-    scene,
-    (...args) => drive.castBarrierRay(...args),
-    vehicle.physics.topSpeed
+  const session = drivingSession(
+    screen,
+    circuit,
+    vehicleId,
+    drive,
+    audio,
+    room.state.players?.get(localId)?.color
   );
+  const {
+    canvas,
+    render,
+    engine,
+    camera,
+    hud,
+    map,
+    menu,
+    nitro,
+    signal,
+    draw,
+    sound,
+  } = session;
+  const { scene } = render;
+  let car = render.car;
   const prediction = createPrediction(drive, (packet) =>
     room.send(raceMessages.input, packet)
-  );
-  const hud = createRaceHud(screen, circuit, vehicle.name);
-  const map = createMinimap(
-    screen.querySelector<HTMLCanvasElement>('#minimap')!,
-    circuit
   );
   const panel = find('online-room');
   const roomMessage = find('room-message');
   const labels = find('online-nametags');
   const position = find('online-position');
-  const place = position.querySelector('b')!;
-  const results = screen.querySelector<HTMLDialogElement>('#online-results')!;
-  const menu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
+  const place = required(position, 'b');
+  const results = required(screen, '#online-results', 'dialog');
   const abandon = find('abandon-race');
   const garageButton = find('network-garage');
-  const garageDialog = document.querySelector<HTMLDialogElement>('#garage')!;
-  const nitro = screen.querySelector('meter')!;
-  const events = new AbortController();
-  const { signal } = events;
-  const draw = bindDrivingDisplay(engine, scene, signal, render.playerReady);
-  const sound = drivingAudio(audio, signal);
-  let width = canvas.clientWidth;
-  let height = canvas.clientHeight;
-  const resize = new ResizeObserver(() => {
-    width = canvas.clientWidth;
-    height = canvas.clientHeight;
-    engine.resize();
-  });
+  const garageDialog = required(document, '#garage', 'dialog');
   const rivals = new Map<
     string,
     {
@@ -148,7 +128,6 @@ export async function showOnlineRace(
   let outcome: 'finished' | 'dnf' | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let setup = 'stock';
-  let loading = false;
   let firstGarage = true;
   let persistent = false;
   let temporaryToken = false;
@@ -167,7 +146,7 @@ export async function showOnlineRace(
       );
   }
 
-  const garage = connectGarage(
+  const garage = bindRoomGarage(
     room,
     hud.notify,
     (profile) => {
@@ -175,69 +154,41 @@ export async function showOnlineRace(
         hud.notify('В сетевом гараже нет выбранной машины, выдана MX-5');
       firstGarage = false;
       displayProfile(profile);
-      syncVehicle();
+      vehicleSync.garage(profile);
     },
     signal
   );
 
-  // The public car revision and the private garage snapshot may arrive in
-  // either order. Switch prediction only when both describe the same setup.
-  function syncVehicle() {
-    const player = local();
-    const profile = garage.profile;
-    if (!player || !profile || loading || !isVehicleId(player.vehicleId))
-      return;
-    const id: VehicleId = player.vehicleId;
-    const nextSetup = player.setup;
-    if (id === vehicleId && nextSetup === setup) return;
-    const state = profile.garage[id];
-    if (!state || setupKey(state.levels) !== nextSetup) return;
-    const model = playableVehicles[id];
-    const tuned = tuneVehicle(
-      model,
-      settings.nitro,
-      state.levels,
-      settings.economy
-    );
-    loading = true;
-    void createFreeDrive(
-      settings.physics,
-      circuit.area,
-      tuned.physics,
-      tuned.nitro,
-      content.surfaces[config.surface].grip,
-      state.hp
-    )
-      .then((next) => {
-        loading = false;
-        if (
-          !connected ||
-          local()?.vehicleId !== id ||
-          local()?.setup !== nextSetup
-        ) {
-          next.dispose();
-          if (connected) syncVehicle();
-          return;
-        }
-        if (vehicleId !== id) {
-          car.dispose();
-          car = render.createCar(localId, player.color, id);
-        }
-        vehicleId = id;
-        setup = nextSetup;
-        drive.dispose();
-        drive = next;
-        prediction.replaceDrive(next);
-        prediction.reconcile(player, room.state.tick, room.state.weather);
-        nitro.max = tuned.nitro.capacity;
-        camera.setTopSpeed(tuned.physics.topSpeed);
-        hud.setVehicle(model.name);
-        if (garage.profile) displayProfile(garage.profile);
-      })
-      .catch(() =>
-        exit('Не удалось загрузить машину. Войдите в комнату заново.')
+  const vehicleSync = bindVehicleSync(
+    localId,
+    vehicleId,
+    prediction,
+    signal,
+    async (id, state) => {
+      const tuned = tuneVehicle(
+        playableVehicles[id],
+        settings.nitro,
+        state.levels,
+        settings.economy
       );
-  }
+      return { drive: await prepareDrive(circuit, tuned, state.hp), tuned };
+    },
+    (next, { id, setup: nextSetup }, tuned) => {
+      if (vehicleId !== id) {
+        car.dispose();
+        car = render.createCar(localId, local()!.color, id);
+      }
+      vehicleId = id;
+      setup = nextSetup;
+      session.replaceDrive(next);
+      drive = next;
+      nitro.max = tuned.nitro.capacity;
+      camera.setTopSpeed(tuned.physics.topSpeed);
+      hud.setVehicle(playableVehicles[id].name);
+      if (garage.profile) displayProfile(garage.profile);
+    },
+    () => exit('Не удалось загрузить машину. Войдите в комнату заново.')
+  );
 
   // Private receipts and the public standings can arrive in either order.
   const unsubscribeProfile = listenToProfile(room, (message, temporary) => {
@@ -286,39 +237,28 @@ export async function showOnlineRace(
         ? reward
         : { status: 'saving', raceId: shownRace }
     );
-    const rows = [...state.results].map((result) => {
-      if (result.playerId === localId)
-        outcome = result.place ? 'finished' : 'dnf';
-      const row = document.createElement('tr');
-      const values = [
-        result.place ? String(result.place) : 'DNF',
-        result.name,
-        isVehicleId(result.vehicleId)
-          ? playableVehicles[result.vehicleId].name
-          : '—',
-        `${result.completedLaps}/${circuit.laps}`,
-        formatTime(result.elapsedSeconds),
-        `+${formatTime(result.penaltySeconds)}`,
-        result.place ? formatTime(result.totalSeconds) : '—',
-      ];
-      for (const value of values) row.insertCell().textContent = value;
-      return row;
-    });
-    results.querySelector('tbody')!.replaceChildren(...rows);
+    const result = [...state.results].find(
+      ({ playerId }) => playerId === localId
+    );
+    if (result) outcome = result.place ? 'finished' : 'dnf';
     preferencesDialog.close();
     menu.close();
-    results.showModal();
+    showRoomResults(results, state.results, circuit.laps);
   }
 
   function snapshot(state: RaceRoomSnapshot) {
     const now = performance.now();
     const player = state.players.get(localId);
-    if (!player) return;
-    syncVehicle();
+    vehicleSync.snapshot(state);
+    if (!player) {
+      syncKeyboard();
+      return;
+    }
+    abandon.hidden =
+      player.status !== 'countdown' && player.status !== 'racing';
     garageButton.hidden = player.status !== 'free-drive' || !garage.profile;
     if (player.status !== 'free-drive' && garageDialog.open)
       garageDialog.close();
-    prediction.reconcile(player, state.tick, state.weather);
     const names: string[] = [];
     for (const [id, other] of state.players) {
       const roles = [];
@@ -414,7 +354,7 @@ export async function showOnlineRace(
   function frame() {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
     let impact = 0;
-    if (keyboardEnabled) {
+    if (keyboardEnabled && vehicleSync.ready) {
       accrued += dt;
       while (accrued >= 1 / tickRate) {
         prediction.step(keyboard.input);
@@ -463,7 +403,7 @@ export async function showOnlineRace(
     hud.update(
       state,
       pose,
-      ready && !menu.open,
+      ready && vehicleSync.ready && !menu.open,
       environment.hour,
       stationPrompt()
     );
@@ -480,7 +420,7 @@ export async function showOnlineRace(
     const rank = local()?.position ?? 0;
     position.hidden = state.phase !== 'racing' || !rank;
     const rankText = `${rank}/${room.state.racerCount}`;
-    if (place.textContent !== rankText) place.textContent = rankText;
+    writeText(place, rankText);
     let message = '';
     if (local()?.status === 'waiting') {
       message = `${local()?.evacuated ? 'Эвакуация (DNF)' : 'Финиш'}. Ждём остальных ${Math.ceil(room.state.remainingSeconds)} с`;
@@ -497,7 +437,7 @@ export async function showOnlineRace(
     ) {
       message = 'Участники смотрят результаты.';
     }
-    if (roomMessage.textContent !== message) roomMessage.textContent = message;
+    writeText(roomMessage, message);
     // Functional multi-page tests only: leave input, prediction, audio, HUD and
     // the server clock at their normal rate. No limit in the acceptance suite.
     if (
@@ -522,6 +462,7 @@ export async function showOnlineRace(
 
     if (!rivals.size) return;
     const projection = scene.getTransformMatrix();
+    const { width, height } = session.viewport;
     const viewport = scene.activeCamera!.viewport.toGlobal(width, height);
     for (const { car: model, tag } of rivals.values()) {
       anchor.set(model.position.x, model.position.y + 1.65, model.position.z);
@@ -565,32 +506,16 @@ export async function showOnlineRace(
     room.onStateChange.remove(snapshot);
     room.onLeave.remove(lost);
     if (room.connection.isOpen) void room.leave();
-    events.abort();
+    session.dispose();
     garageDialog.close();
     garageButton.hidden = true;
-    resize.disconnect();
-    map.dispose();
     clearTimeout(copyTimer);
-    preferencesDialog.close();
     results.close();
-    menu.close();
     labels.replaceChildren();
-    for (const element of [
-      labels,
-      panel,
-      position,
-      find('race-hud'),
-      find('course-guide'),
-      find('race-message'),
-      find('start-race'),
-      abandon,
-    ])
-      element.hidden = true;
+    for (const element of [labels, panel, position]) element.hidden = true;
     find('pause-title').textContent = 'Пауза';
     const pause = find('pause-drive');
     pause.firstChild!.textContent = 'Пауза ';
-    releaseScene(scene);
-    drive.dispose();
     onExit(message);
   }
 
@@ -598,18 +523,28 @@ export async function showOnlineRace(
     exit('Связь с комнатой потеряна. Войдите заново по коду.');
   }
 
+  function stationDecision() {
+    if (vehicleSync.ready && local()?.status === 'free-drive')
+      return repairDecision(
+        circuit,
+        drive.getState(),
+        garage.profile?.credits,
+        settings.economy
+      );
+  }
+
   function stationPrompt() {
-    if (local()?.status === 'free-drive')
-      return repairPrompt(circuit, drive.getState(), garage.profile?.credits);
+    const decision = stationDecision();
+    return decision && repairPrompt(decision, garage.profile?.credits);
   }
 
   function start() {
-    if (menu.open || results.open || garageDialog.open) return;
-    const prompt = stationPrompt();
-    if (prompt) {
-      if (prompt.enabled) garage.repair(vehicleId);
+    if (!vehicleSync.ready || menu.open || results.open || garageDialog.open)
       return;
-    }
+    const decision = stationDecision();
+    if (!decision) return;
+    if (decision.allowed) return garage.repair(vehicleId);
+    if (decision.reason !== 'outside') return;
     if (room.state.canStart && localId === room.state.hostId) {
       room.send(raceMessages.start);
     }
@@ -637,57 +572,23 @@ export async function showOnlineRace(
   window.addEventListener('focus', updateFocus, { signal });
   document.addEventListener('visibilitychange', updateFocus, { signal });
   window.addEventListener('pagehide', () => exit(), { signal });
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey)
-        return;
-      if (event.code === 'Escape' && !results.open && !menu.open) {
-        event.preventDefault();
-        setMenu(true);
-      } else if (event.code === 'KeyE') start();
-    },
-    { signal }
-  );
-  menu.addEventListener(
-    'cancel',
-    (event) => {
-      event.preventDefault();
+  bindDrivingActions(screen, menu, results, signal, {
+    menu: setMenu,
+    interact: start,
+    resume: continueDriving,
+    exit,
+    abandon() {
+      room.send(raceMessages.abandon);
       setMenu(false);
     },
-    { signal }
-  );
-  results.addEventListener(
-    'cancel',
-    (event) => {
-      event.preventDefault();
-      continueDriving();
-    },
-    { signal }
-  );
-  find('pause-drive').addEventListener('click', () => setMenu(true), {
-    signal,
   });
-  find('resume-drive').addEventListener('click', () => setMenu(false), {
-    signal,
-  });
-  find('exit-drive').addEventListener('click', () => exit(), { signal });
   find('online-exit').addEventListener('click', () => exit(), { signal });
   find('online-continue').addEventListener('click', continueDriving, {
     signal,
   });
-  find('start-race').addEventListener('click', start, { signal });
   garageButton.addEventListener('click', () => garage.open(vehicleId), {
     signal,
   });
-  abandon.addEventListener(
-    'click',
-    () => {
-      room.send(raceMessages.abandon);
-      setMenu(false);
-    },
-    { signal }
-  );
   const copy = find('copy-code');
   copy.addEventListener(
     'click',
@@ -716,11 +617,7 @@ export async function showOnlineRace(
   find('room-code').textContent = room.roomId;
   find('pause-title').textContent = 'Меню комнаты';
   find('pause-drive').firstChild!.textContent = 'Меню ';
-  find('drive-location').textContent = circuit.area.name;
-  canvas.setAttribute('aria-label', circuit.area.name);
-  nitro.max = settings.nitro.capacity;
   panel.hidden = labels.hidden = false;
-  resize.observe(canvas);
   room.onLeave(lost);
   room.onStateChange(snapshot);
   snapshot(room.state);

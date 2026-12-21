@@ -5,7 +5,7 @@ import { BloomEffect } from '@babylonjs/core/PostProcesses/bloomEffect.js';
 import { PostProcessRenderPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/postProcessRenderPipeline.js';
 import '@babylonjs/core/PostProcesses/RenderPipeline/postProcessRenderPipelineManagerSceneComponent.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import type { Graphics } from '../../ui/graphics.ts';
+import type { Graphics } from '../../settings/graphics.ts';
 
 export function createDisplay(scene: Scene) {
   const caps = scene.getEngine().getCaps();

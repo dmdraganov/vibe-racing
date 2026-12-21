@@ -1,9 +1,7 @@
-import { playableVehicles, settings } from '@game/content';
+import { settings } from '@game/content';
 import {
   settleEvent,
-  settleGarage,
   type EventOutcome,
-  type GarageCommand,
   type GarageReceipt,
   type EventReceipt,
 } from '@game/core';
@@ -11,6 +9,10 @@ import { and, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { profiles, receipts, records, vehicles } from '../schema.ts';
 import { readProfile, vehicleRow } from './profiles.ts';
+import {
+  settleGarageWrite,
+  type GarageWrite,
+} from '../../modules/players/garage-command.ts';
 
 async function readReceipt(
   db: NodePgDatabase,
@@ -44,20 +46,14 @@ async function saveReceipt(
 export async function garage(
   db: NodePgDatabase,
   profileId: string,
-  command: GarageCommand
+  command: GarageWrite
 ) {
   const profile = await readProfile(db, { profileId });
   if (!profile) return 'unavailable' as const;
   const { eventId, vehicleId } = command;
   const previous = await readReceipt(db, profileId, eventId);
   if (previous && 'outcome' in previous) return 'conflict' as const;
-  const result = settleGarage(
-    profile,
-    command,
-    previous,
-    playableVehicles,
-    settings.economy
-  );
+  const result = settleGarageWrite(profile, command, previous);
   if (typeof result === 'string' || previous) return result;
 
   const position = result.profile.ownedVehicles.indexOf(vehicleId);
@@ -83,7 +79,7 @@ export async function settle(
   const { eventId } = outcome;
   const previous = await readReceipt(db, profileId, eventId);
   if (previous && 'command' in previous) return 'conflict' as const;
-  const result = settleEvent(profile, outcome, previous);
+  const result = settleEvent(profile, outcome, previous, settings.economy);
   if (result === 'conflict' || previous) return result;
 
   const { receipt } = result;

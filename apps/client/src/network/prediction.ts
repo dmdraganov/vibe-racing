@@ -6,6 +6,7 @@ import {
   type WeatherSchedule,
 } from '@game/core';
 import {
+  decodeCooldowns,
   raceNetwork,
   type InputFrame,
   type InputPacket,
@@ -62,6 +63,11 @@ export function createPrediction(
 
   return {
     step,
+    suspend() {
+      revision = -1;
+      pending = [];
+      unbatched = undefined;
+    },
     replaceDrive(next: FreeDrive) {
       drive = next;
       revision = -1;
@@ -78,24 +84,20 @@ export function createPrediction(
       serverTick: number,
       schedule: WeatherSchedule
     ) {
+      const { car } = player;
+      const contacts = decodeCooldowns(car.cooldowns);
+      if (!contacts) return false;
       tick = serverTick;
       weather = schedule;
       const before = drive.getState();
-      const { car } = player;
-      if (car.cooldowns) {
-        const damageCooldowns = car.cooldowns.split(',').map((pair) => {
-          const [barrier, ticks] = pair.split(':');
-          return { barrier: Number(barrier), ticks: Number(ticks) };
-        });
-        drive.restore(car, damageCooldowns);
-      } else drive.restore(car);
+      drive.restore(car, contacts);
       if (revision !== player.revision) {
         revision = player.revision;
         pending = [];
         unbatched = undefined;
         offsetX = offsetY = offsetZ = offsetYaw = 0;
         snap = true;
-        return;
+        return true;
       }
       if (player.status === 'free-drive' || player.status === 'racing') {
         pending = pending.filter(
@@ -126,6 +128,7 @@ export function createPrediction(
         offsetX = offsetY = offsetZ = offsetYaw = 0;
         snap = true;
       }
+      return true;
     },
     sample(dt: number): { pose: DriveState; snap: boolean } {
       const fade = Math.exp(-14 * dt);
@@ -153,6 +156,8 @@ export function createRemoteInterpolation(tickRate: number) {
   let samples: Sample[] = [];
   let revision = -1;
   let receivedAt = 0;
+  let cursor = -Infinity;
+  let sampledAt = 0;
   return {
     push(
       tick: number,
@@ -160,7 +165,11 @@ export function createRemoteInterpolation(tickRate: number) {
       { x, y, z, yaw }: Pose,
       now: number
     ) {
-      if (revision !== nextRevision) samples = [];
+      if (nextRevision < revision) return;
+      if (revision !== nextRevision) {
+        samples = [];
+        cursor = -Infinity;
+      }
       if ((samples.at(-1)?.tick ?? -1) >= tick) return;
       revision = nextRevision;
       receivedAt = now;
@@ -170,10 +179,26 @@ export function createRemoteInterpolation(tickRate: number) {
     sample(now: number): Pose | undefined {
       const latest = samples.at(-1);
       if (!latest) return;
-      const tick =
+      const target =
         latest.tick +
         Math.min(delayTicks, ((now - receivedAt) * tickRate) / 1000) -
         delayTicks;
+      // Absorb arrival jitter by varying playback speed within 10%. After
+      // a long gap, catch up to the oldest sample still in the buffer.
+      const elapsed = (Math.max(0, now - sampledAt) * tickRate) / 1000;
+      const tick =
+        cursor === -Infinity
+          ? Math.max(samples[0]!.tick, target)
+          : Math.min(
+              latest.tick,
+              Math.max(
+                samples[0]!.tick,
+                cursor + elapsed * 0.9,
+                Math.min(target, cursor + elapsed * 1.1)
+              )
+            );
+      cursor = tick;
+      sampledAt = now;
       const next = samples.findIndex((sample) => sample.tick >= tick);
       if (next === 0) return samples[0];
       if (next < 0) return latest;

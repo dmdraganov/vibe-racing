@@ -1,157 +1,99 @@
 import {
-  content,
+  defaultRace,
   defaultVehicleId,
   playableVehicles,
   settings,
+  type RoadPose,
   type VehicleId,
 } from '@game/content';
 import {
-  buildRoadWorld,
   createCircuitRace,
-  createFreeDrive,
-  createWeatherSchedule,
-  advanceWeather,
-  environmentAt,
+  damageStep,
   isNightHour,
-  nearestRepair,
   raceOutcome,
+  repairDecision,
   setupKey,
   stockVehicle,
   tuneVehicle,
   type EventOutcome,
   type RaceResult,
 } from '@game/core';
-import { drivingAudio } from '../game/audio/driving-audio.ts';
-import { preferences, preferencesDialog } from '../ui/preferences.ts';
-import { bindDrivingDisplay } from './driving-display.ts';
-import { createChaseCamera } from '../game/camera/chase-camera.ts';
+import { eventId } from '../event-id.ts';
+import { required } from '../ui/dom.ts';
+import { preferences } from '../ui/preferences.ts';
+import {
+  bindDrivingActions,
+  drivingSession,
+  drivingWorld,
+  prepareDrive,
+} from './driving-session.ts';
 import { bindDrivingKeyboard } from '../game/input/keyboard.ts';
 import { updateRoadster } from '../game/rendering/roadster.ts';
-import { releaseScene } from '../game/rendering/release-scene.ts';
-import { createDrivingScene } from '../game/rendering/driving-scene.ts';
-import {
-  loadLocalProfile,
-  saveLocalGarage,
-  saveLocalOutcome,
-} from '../profiles/local.ts';
-import { createSoloSaves } from './solo-saves.ts';
-import { createRaceHud, repairPrompt } from '../ui/hud/race-hud.ts';
-import { createMinimap } from '../ui/hud/minimap.ts';
+import { loadLocalProfile, saveLocalGarage } from '../profiles/local.ts';
+import { soloSaves as saves } from './solo-saves.ts';
+import { soloEnvironment } from './solo-environment.ts';
+import { repairPrompt } from '../ui/hud/race-hud.ts';
 import { refreshLocalProfile, showSoloReward } from '../ui/profile.ts';
 import type { DriveScenario } from '../dev-drive-scenario.ts';
 import type {} from './drive-observer.ts';
-
-// getRandomValues is also available on LAN served over HTTP.
-function soloEventId() {
-  return `solo-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
-}
 
 export async function showFreeDrive(
   screen: HTMLElement,
   mode: 'practice' | 'time-trial',
   selected: VehicleId,
-  onExit: () => void,
+  onExit: (message?: string) => void,
   audio: AudioContext | undefined,
   scenario?: DriveScenario
 ) {
+  const unsaved = await saves.finish();
   const profile = await loadLocalProfile();
   const vehicleId = profile?.ownedVehicles.includes(selected)
     ? selected
     : defaultVehicleId;
   const { hp, levels } = profile?.garage[vehicleId] ?? stockVehicle();
   let credits = profile?.credits;
-  const saves = createSoloSaves(async (command) => {
-    const saved = await saveLocalGarage(command);
-    if (typeof saved !== 'string') credits = saved.profile.credits;
-    return saved;
-  });
-  const track = content.circuits['bay-circuit'];
-  const circuit = buildRoadWorld(content.worlds['afterlight-bay'], track);
+  const circuit = drivingWorld();
   const race = createCircuitRace(
     circuit,
     settings.race,
     settings.physics.tickRate
   );
-  const { area } = circuit;
   const vehicle = playableVehicles[vehicleId];
   const tuned = tuneVehicle(vehicle, settings.nitro, levels, settings.economy);
-  const canvas = screen.querySelector<HTMLCanvasElement>('#drive-canvas')!;
-  const nitro = screen.querySelector<HTMLMeterElement>('#nitro')!;
-  const pauseMenu = screen.querySelector<HTMLDialogElement>('#pause-menu')!;
-  const results = screen.querySelector<HTMLDialogElement>('#race-results')!;
-  const pauseButton = screen.querySelector<HTMLButtonElement>('#pause-drive')!;
-  const startButton = screen.querySelector<HTMLButtonElement>('#start-race')!;
-  const abandonButton =
-    screen.querySelector<HTMLButtonElement>('#abandon-race')!;
-  screen.querySelector('#drive-location')!.textContent = area.name;
-  canvas.setAttribute(
-    'aria-label',
-    mode === 'time-trial' ? track.name : area.name
-  );
-  const hud = createRaceHud(screen, circuit, vehicle.name);
-  const sim = await createFreeDrive(
-    settings.physics,
-    area,
-    tuned.physics,
-    tuned.nitro,
-    content.surfaces[track.surface].grip,
-    hp
-  );
-  const render = (() => {
-    try {
-      return createDrivingScene(canvas, circuit, vehicleId);
-    } catch (error) {
-      sim.dispose();
-      throw error;
-    }
-  })();
-  const { engine, scene, car } = render;
-  const map = createMinimap(
-    screen.querySelector<HTMLCanvasElement>('#minimap')!,
-    circuit
-  );
-  const camera = createChaseCamera(
-    scene,
-    sim.castBarrierRay,
-    tuned.physics.topSpeed
-  );
-  const events = new AbortController();
-  const { signal } = events;
-  const draw = bindDrivingDisplay(engine, scene, signal, render.playerReady);
-  const sound = drivingAudio(audio, signal);
+  const results = required(screen, '#race-results', 'dialog');
+  const abandonButton = required(screen, '#abandon-race', 'button');
+  const sim = await prepareDrive(circuit, tuned, hp);
+  const session = drivingSession(screen, circuit, vehicleId, sim, audio);
+  const {
+    canvas,
+    nitro,
+    menu: pauseMenu,
+    hud,
+    render,
+    engine,
+    map,
+    camera,
+    signal,
+    draw,
+    sound,
+  } = session;
+  const { car } = render;
+  camera.setTopSpeed(tuned.physics.topSpeed);
+  if (mode === 'time-trial')
+    canvas.setAttribute('aria-label', defaultRace.track.name);
   const { tickRate } = settings.physics;
   const tick = 1 / tickRate;
-  const random = import.meta.env.DEV ? window.weatherRandom : undefined;
-  const environmentSettings = scenario
-    ? { ...settings.environment, initialHour: scenario.hour }
-    : settings.environment;
-  const fixed = scenario?.mode === 'fixed';
-  const weather = createWeatherSchedule(
-    environmentSettings,
-    tickRate,
-    random,
-    scenario?.weatherIndex
+  const clock = soloEnvironment(
+    scenario,
+    import.meta.env.DEV ? window.weatherRandom : undefined
   );
-  if (fixed) weather.to = weather.from;
-  let worldTick = 0;
-  function readEnvironment() {
-    // Storm flashes and thunder still follow the simulation tick.
-    const sample = environmentAt(
-      worldTick,
-      weather,
-      environmentSettings,
-      tickRate
-    );
-    if (fixed) sample.hour = environmentSettings.initialHour;
-    return sample;
-  }
-  let environment = readEnvironment();
+  let environment = clock.current();
   let accrued = 0;
   let current = sim.getState();
   let previous = current;
   let paused = false;
   let repairing = false;
-  let evacuation: ReturnType<typeof nearestRepair> | undefined;
+  let evacuation: RoadPose | undefined;
   let snap = true;
   let attempt: { eventId: string; nightAtStart?: boolean } | undefined;
   let reward:
@@ -180,7 +122,7 @@ export async function showFreeDrive(
     if (paused || repairing) return;
     const gridPose = race.start(current);
     if (!gridPose) return;
-    attempt = { eventId: soloEventId() };
+    attempt = { eventId: eventId('solo') };
     keyboard.setEnabled(true);
     syncPose(sim.place(gridPose, true));
     canvas.focus();
@@ -202,13 +144,16 @@ export async function showFreeDrive(
     if (attempt?.nightAtStart === undefined || reward) return;
     reward = {
       outcome: raceOutcome(
-        attempt.eventId,
-        vehicleId,
+        {
+          event: defaultRace,
+          eventId: attempt.eventId,
+          vehicleId,
+          nightAtStart: attempt.nightAtStart,
+          setup: setupKey(levels),
+        },
         result,
-        attempt.nightAtStart,
-        null,
-        settings.economy,
-        setupKey(levels)
+        { format: 'time-trial' },
+        settings.economy
       ),
       status: 'ready',
     };
@@ -222,14 +167,14 @@ export async function showFreeDrive(
     }
     pending.status = 'saving';
     showSoloReward('saving');
-    const saved = await saves.afterDamage(() =>
-      saveLocalOutcome(pending.outcome)
-    );
+    const saved = await saves.outcome(pending.outcome);
     pending.status = saved === 'unavailable' ? 'unavailable' : 'done';
     if (typeof saved !== 'string') credits = saved.profile.credits;
     if (!signal.aborted && reward === pending) {
       showSoloReward(saved);
     } else if (typeof saved !== 'string') refreshLocalProfile();
+    else if (!signal.aborted)
+      hud.notify('Результат не сохранён. Проверьте профиль.');
   }
 
   function abandonRace() {
@@ -243,8 +188,13 @@ export async function showFreeDrive(
     repairing = true;
     const hp = current.hp;
     hud.notify('Ремонт…');
-    const saved = await saves.afterDamage(() =>
-      saveLocalGarage({ kind: 'repair', vehicleId, hp, eventId: soloEventId() })
+    const saved = await saves.afterPending(() =>
+      saveLocalGarage({
+        kind: 'repair',
+        vehicleId,
+        hp,
+        eventId: eventId('solo'),
+      })
     );
     repairing = false;
     if (signal.aborted) return;
@@ -259,21 +209,29 @@ export async function showFreeDrive(
       return;
     }
     credits = saved.profile.credits;
-    sim.setHp(100);
+    sim.setHp(saved.profile.garage[vehicleId]!.hp);
     current = sim.getState();
     hud.notify(`Ремонт завершён: ${saved.receipt.delta} кр. (100 HP)`);
   }
 
   function stationPrompt() {
     if (race.phase === 'free-drive')
-      return repairPrompt(circuit, current, credits);
+      return repairPrompt(
+        repairDecision(circuit, current, credits, settings.economy),
+        credits
+      );
   }
 
   function interact() {
     if (paused || repairing || race.phase !== 'free-drive') return;
-    const prompt = stationPrompt();
-    if (!prompt) startRace();
-    else if (prompt.enabled) void repair();
+    const decision = repairDecision(
+      circuit,
+      current,
+      credits,
+      settings.economy
+    );
+    if (decision.allowed) void repair();
+    else if (decision.reason === 'outside') startRace();
   }
 
   function saveDamage(damage: number) {
@@ -281,18 +239,21 @@ export async function showFreeDrive(
       kind: 'damage' as const,
       vehicleId,
       damage,
-      eventId: soloEventId(),
+      eventId: eventId('solo'),
     };
     const raceAttempt = attempt;
-    void saves.damage(command).then((receipt) => {
+    void saves.damage(command).then((saved) => {
       if (signal.aborted) return;
-      if (typeof receipt === 'string') {
+      if (typeof saved === 'string') {
         hud.notify('Не удалось сохранить повреждения');
-      } else if (receipt?.evacuated) {
+        return;
+      }
+      credits = saved.profile.credits;
+      const { receipt } = saved;
+      if (receipt.evacuated) {
         const message = `Эвакуация: ${receipt.delta} кр.`;
         if (raceAttempt === attempt && evacuation && results.open) {
-          results.querySelector('#results-title')!.textContent =
-            `${message} (DNF)`;
+          required(results, '#results-title').textContent = `${message} (DNF)`;
         } else hud.notify(message);
       }
     });
@@ -319,23 +280,12 @@ export async function showFreeDrive(
     if (!paused && !repairing && race.phase !== 'results') {
       accrued += dt;
       while (accrued >= tick) {
-        worldTick++;
-        if (!fixed) {
-          advanceWeather(
-            weather,
-            worldTick,
-            environmentSettings,
-            tickRate,
-            random
-          );
-        }
-        environment = readEnvironment();
+        environment = clock.step();
         previous = current;
         const countingDown = race.phase === 'countdown';
         if (!countingDown) {
           current = sim.step(keyboard.input, environment.grip);
           impact = Math.max(impact, sim.impactSpeed);
-          if (current.hp < previous.hp) saveDamage(previous.hp - current.hp);
         }
         // The race must see zero HP before evacuation restores the car.
         race.step(previous, current);
@@ -344,12 +294,13 @@ export async function showFreeDrive(
           attempt.nightAtStart = isNightHour(environment.hour);
         }
         accrued -= tick;
-        if (current.hp === 0) {
-          const station = nearestRepair(circuit, current);
-          if (next.phase === 'results') evacuation = station;
+        const hit = damageStep(circuit, previous, current);
+        if (hit.damage) saveDamage(hit.damage);
+        if (hit.evacuation) {
+          if (next.phase === 'results') evacuation = hit.evacuation.pose;
           else hud.notify('Эвакуация');
-          sim.setHp(100);
-          syncPose(sim.place(station));
+          sim.setHp(hit.evacuation.hp);
+          syncPose(sim.place(hit.evacuation.pose));
         }
         if (next.phase === 'results') {
           recordResult(next.result);
@@ -409,83 +360,38 @@ export async function showFreeDrive(
       keyboard.setEnabled(false);
       hud.showResults(state.result);
       if (evacuation) {
-        results.querySelector('#results-title')!.textContent = 'Эвакуация (DNF)';
+        required(results, '#results-title').textContent = 'Эвакуация (DNF)';
       }
     }
     if (import.meta.env.DEV && window.skipReplayRender) return;
     draw(performance.now());
   }
 
-  const resize = new ResizeObserver(() => engine.resize());
-  resize.observe(canvas);
-
   function exit() {
     race.markDnf();
     const state = race.getState();
     if (state.phase === 'results') recordResult(state.result);
-    events.abort();
-    pauseMenu.close();
+    session.dispose();
     results.close();
-    for (const id of [
-      'race-hud',
-      'course-guide',
-      'race-message',
-      'start-race',
-    ]) {
-      screen.querySelector<HTMLElement>(`#${id}`)!.hidden = true;
-    }
-    resize.disconnect();
-    map.dispose();
-    releaseScene(scene);
-    sim.dispose();
     void saves.finish().then((saved) => {
       refreshLocalProfile();
-      onExit();
-      if (typeof saved === 'string') {
-        const alert = document.querySelector<HTMLElement>('#drive-error')!;
-        const original = alert.textContent;
-        alert.textContent = 'Не удалось сохранить повреждения машины.';
-        alert.hidden = false;
-        document.addEventListener(
-          'click',
-          () => {
-            alert.hidden = true;
-            alert.textContent = original;
-          },
-          { once: true }
-        );
-      }
+      onExit(
+        saved === 'unavailable'
+          ? 'Не удалось сохранить прогресс. Повторим при следующем запуске одиночной игры в этой вкладке.'
+          : saved
+            ? 'Данные профиля изменились. Проверьте результат.'
+            : undefined
+      );
     });
   }
 
-  pauseMenu.addEventListener(
-    'cancel',
-    (event) => {
-      event.preventDefault();
-      setPaused(false);
-    },
-    { signal }
-  );
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (preferencesDialog.open) return;
-      if (event.code === 'Escape' && !results.open) {
-        event.preventDefault();
-        if (!event.repeat) setPaused(!paused);
-      }
-      if (
-        event.code === 'KeyE' &&
-        !event.repeat &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey
-      ) {
-        interact();
-      }
-    },
-    { signal }
-  );
+  bindDrivingActions(screen, pauseMenu, results, signal, {
+    menu: setPaused,
+    interact,
+    abandon: abandonRace,
+    resume: continueDriving,
+    exit,
+  });
   window.addEventListener('blur', () => setPaused(true), { signal });
   document.addEventListener(
     'visibilitychange',
@@ -494,27 +400,12 @@ export async function showFreeDrive(
     },
     { signal }
   );
-  pauseButton.addEventListener('click', () => setPaused(true), { signal });
-  pauseMenu
-    .querySelector('#resume-drive')!
-    .addEventListener('click', () => setPaused(false), { signal });
-  pauseMenu
-    .querySelector('#exit-drive')!
-    .addEventListener('click', exit, { signal });
-  abandonButton.addEventListener('click', abandonRace, { signal });
-  startButton.addEventListener('click', interact, { signal });
-  results.addEventListener(
-    'cancel',
-    (event) => {
-      event.preventDefault();
-      continueDriving();
-    },
+  required(results, '#continue-drive').addEventListener(
+    'click',
+    () => continueDriving(),
     { signal }
   );
-  results
-    .querySelector('#continue-drive')!
-    .addEventListener('click', () => continueDriving(), { signal });
-  results.querySelector('#restart-race')!.addEventListener(
+  required(results, '#restart-race').addEventListener(
     'click',
     () => {
       continueDriving(true);
@@ -522,14 +413,17 @@ export async function showFreeDrive(
     },
     { signal }
   );
-  results
-    .querySelector('#exit-results')!
-    .addEventListener('click', exit, { signal });
-  results
-    .querySelector('#retry-solo-save')!
-    .addEventListener('click', () => void saveReward(), { signal });
+  required(results, '#exit-results').addEventListener('click', exit, {
+    signal,
+  });
+  required(results, '#retry-solo-save').addEventListener(
+    'click',
+    () => void saveReward(),
+    { signal }
+  );
   nitro.max = tuned.nitro.capacity;
-  if (!profile) hud.notify('Профиль недоступен, выбрана базовая машина');
+  if (unsaved) hud.notify('Не удалось сохранить предыдущий прогресс');
+  else if (!profile) hud.notify('Профиль недоступен, выбрана базовая машина');
   else if (vehicleId !== selected)
     hud.notify(`Машина не куплена: ${vehicle.name}`);
   if (mode === 'time-trial') startRace();

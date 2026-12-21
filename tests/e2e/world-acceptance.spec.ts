@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import { content, type Position } from '@game/content';
 import { buildRoadWorld, createRoadRoute } from '@game/core';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './solo.ts';
 import { frameReport } from '../frame-report.ts';
 import { qualities, readDisplay } from './visual-run.ts';
 import { saveMetrics } from './report.ts';
@@ -176,10 +177,6 @@ test(`Afterlight Bay: из арки через пять районов и обр
       };
     },
     { samples, junctions, quality }
-  );
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (request) => request.abort()
   );
   await page.goto('/');
   await page

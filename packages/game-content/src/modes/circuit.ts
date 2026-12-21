@@ -1,13 +1,8 @@
-import { settings } from '../settings.ts';
 import type { RaceModeConfig } from '../types/mode.ts';
 
 export const circuit = {
   id: 'circuit',
-  type: 'circuit',
   name: 'Кольцевая гонка',
-  laps: 2,
-  maxPlayers: settings.maxPlayers,
-  countdown: 3,
-  collisions: false,
-  respawn: true,
+  timeTrial: 1400,
+  prizes: [2000, 1400, 900, 600],
 } satisfies RaceModeConfig;

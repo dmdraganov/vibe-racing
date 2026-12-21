@@ -1,8 +1,11 @@
 /// <reference lib="dom" />
-import { expect, test, type Page } from '@playwright/test';
-import { settings } from '@game/content';
+import { expect, type Page } from '@playwright/test';
+import { test } from './solo.ts';
+import { defaultRace, settings } from '@game/content';
 import {
   raceOutcome,
+  driftOutcome,
+  pursuitOutcome,
   stockVehicle,
   type EventOutcome,
   type GarageCommand,
@@ -13,18 +16,14 @@ type LocalProfiles = typeof import('../../apps/client/src/profiles/local.ts');
 
 const modulePath = '/src/profiles/local.ts';
 const initialCredits = settings.economy.initialCredits;
-const drift = {
-  eventId: 'drift-first',
-  kind: 'drift',
-  delta: 240,
-  score: 1200,
-} as const satisfies EventOutcome;
-const pursuit = {
-  eventId: 'pursuit-next',
-  kind: 'pursuit',
-  delta: -90,
-  score: 0,
-} as const satisfies EventOutcome;
+const drift = driftOutcome('drift-first', 1200, 'finished', settings.economy);
+const pursuit = pursuitOutcome('pursuit-next', 1, 'caught', settings.economy);
+const start = {
+  event: defaultRace,
+  vehicleId: settings.economy.initialVehicle,
+  setup: 'stock',
+  nightAtStart: false,
+};
 
 function save(page: Page, outcome: EventOutcome) {
   return page.evaluate(
@@ -53,13 +52,6 @@ function garage(page: Page, command: GarageCommand) {
   );
 }
 
-test.beforeEach(async ({ context }) => {
-  await context.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
-});
-
 test('две вкладки применяют одну попытку однократно даже после перезагрузки', async ({
   context,
   page,
@@ -80,7 +72,9 @@ test('две вкладки применяют одну попытку одно�
     credits: initialCredits + drift.delta,
   });
 
-  expect(await save(other, { ...drift, kind: 'pursuit' })).toBe('conflict');
+  expect(await save(other, { ...pursuit, eventId: drift.eventId })).toBe(
+    'conflict'
+  );
   expect(await save(other, pursuit)).toMatchObject({
     receipt: { outcome: pursuit, delta: pursuit.delta },
   });
@@ -106,8 +100,7 @@ test('прерванная запись откатывает баланс и к�
   await page.goto('/');
   await save(page, drift);
   const finish = raceOutcome(
-    'race-first',
-    settings.economy.initialVehicle,
+    { ...start, eventId: 'race-first' },
     {
       status: 'finished',
       completedLaps: 2,
@@ -115,8 +108,7 @@ test('прерванная запись откатывает баланс и к�
       penaltySeconds: 2,
       totalSeconds: 102,
     },
-    false,
-    null,
+    { format: 'time-trial' },
     settings.economy
   );
 
@@ -146,8 +138,7 @@ test('IndexedDB v1 переносит рекорды MX-5 NA один раз и 
   );
   await page.goto('/seed');
   const outcome = raceOutcome(
-    'na',
-    'mx5',
+    { ...start, eventId: 'na' },
     {
       status: 'finished',
       completedLaps: 2,
@@ -155,8 +146,7 @@ test('IndexedDB v1 переносит рекорды MX-5 NA один раз и 
       penaltySeconds: 0,
       totalSeconds: 100,
     },
-    false,
-    null,
+    { format: 'time-trial' },
     settings.economy
   );
   const legacy = {

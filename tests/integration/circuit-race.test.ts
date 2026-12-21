@@ -171,3 +171,31 @@ test('по истечении времени фиксируется DNF с пр�
     },
   });
 });
+
+test('без отсчёта первый шаг гоночный, общий лимит может закончиться внутри шага', () => {
+  const rules = {
+    ...settings.race,
+    countdownSeconds: 0,
+    timeoutSeconds: 0.5 / tickRate,
+  };
+  const finish = circuit.gates.at(-1)!;
+  const race = createCircuitRace(
+    { ...circuit, gates: [finish], laps: 1 },
+    rules,
+    tickRate
+  );
+  expect(race.start(start)).toEqual(circuit.spawnPoints[0]);
+  expect(race.phase).toBe('racing');
+  race.step(...cross(finish, 0, false, 1));
+  expect(race.getState()).toMatchObject({
+    phase: 'results',
+    result: { status: 'finished', elapsedSeconds: rules.timeoutSeconds },
+  });
+  race.leave();
+  race.start(start);
+  race.step(start, start);
+  expect(race.getState()).toMatchObject({
+    phase: 'results',
+    result: { status: 'dnf', elapsedSeconds: rules.timeoutSeconds },
+  });
+});

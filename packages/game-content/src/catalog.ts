@@ -1,4 +1,5 @@
 import { circuit } from './modes/circuit.ts';
+import type { RaceEventConfig } from './types/mode.ts';
 import { sprint } from './modes/sprint.ts';
 import { asphalt } from './surfaces/asphalt.ts';
 import { afterlightBay } from './tracks/afterlight-bay.ts';
@@ -25,6 +26,29 @@ export const playableVehicles = {
 export type VehicleId = keyof typeof playableVehicles;
 export const defaultVehicleId = mx5.id satisfies VehicleId;
 
+export const defaultRace = {
+  id: bayCircuit.id,
+  world: afterlightBay,
+  track: bayCircuit,
+  mode: circuit,
+} satisfies RaceEventConfig;
+
+const headlandSprint = {
+  id: 'headland-sprint' as const,
+  world: afterlightBay,
+  track: bayCircuit,
+  mode: sprint,
+  sections: [
+    { section: 'circuit-waterfront', reverse: false },
+    { section: 'circuit-north-straight', reverse: false },
+    { section: 'circuit-north-junction', reverse: false },
+    { section: 'circuit-south-junction', reverse: false },
+    { section: 'circuit-port-entrance', reverse: false },
+    { section: 'dockside-docks', reverse: false },
+    { section: 'inlet-headland', reverse: true },
+  ],
+} satisfies RaceEventConfig;
+
 export function isVehicleId(value: unknown): value is VehicleId {
   return typeof value === 'string' && Object.hasOwn(playableVehicles, value);
 }
@@ -37,5 +61,9 @@ export const content = {
   drivingAreas: { 'practice-yard': practiceYard },
   worlds: { 'afterlight-bay': afterlightBay },
   modes: { circuit, sprint },
+  events: {
+    [defaultRace.id]: defaultRace,
+    [headlandSprint.id]: headlandSprint,
+  },
   surfaces: { asphalt, gravel },
 } as const;

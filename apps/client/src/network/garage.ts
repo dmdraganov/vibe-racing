@@ -1,123 +1,77 @@
-import { isVehicleId, type VehicleId } from '@game/content';
-import type { GarageCommand, PlayerProfile } from '@game/core';
+import { isVehicleId } from '@game/content';
+import type { PlayerProfile } from '@game/core';
 import {
   raceMessages,
   readGarageMessage,
+  type GarageMessage,
   type GarageRequest,
 } from '@game/protocol';
-import { openOnlineGarage } from '../ui/garage.ts';
 import type { RaceConnection } from './race.ts';
 
-const errors = {
-  invalid: 'Действие недоступно. Проверьте состояние машины и повторите.',
-  insufficient: 'Не хватает кредитов.',
-  conflict: 'Данные операции не совпадают.',
-  unavailable: 'Не удалось сохранить изменения в гараже.',
-};
-
-function actionId() {
-  return `action-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
-}
+type GarageFailure =
+  | Exclude<GarageMessage['status'], 'ready' | 'repaired' | 'evacuated'>
+  | 'timeout'
+  | 'disconnected';
+type Reply = PlayerProfile | GarageFailure;
 
 export function connectGarage(
   room: RaceConnection,
-  notify: (message: string) => void,
-  refresh: (profile: PlayerProfile) => void,
+  receive: (
+    profile: PlayerProfile,
+    message: GarageMessage,
+    requested: boolean
+  ) => void,
   signal: AbortSignal
 ) {
-  const pending = new Map<string, (value: PlayerProfile | string) => void>();
-  let profile: PlayerProfile | undefined;
+  const pending = new Map<string, (value: Reply) => void>();
   const unsubscribe = room.onMessage(
     raceMessages.garageState,
     (value: unknown) => {
       const message = readGarageMessage(value, isVehicleId);
       if (!message) return;
-      const {
-        credits,
-        records,
-        garage,
-        ownedVehicles,
-        eventId,
-        status,
-        delta,
-      } = message;
-      profile = {
+      const { credits, records, garage, ownedVehicles, eventId, status } =
+        message;
+      const profile = {
         profileId: room.sessionId,
         credits,
         records,
         garage,
         ownedVehicles,
       };
-      refresh(profile);
       const resolve = pending.get(eventId);
-      if (
-        status === 'repaired' ||
-        status === 'evacuated' ||
-        status === 'ready'
-      ) {
-        if (status !== 'ready')
-          notify(
-            `${status === 'repaired' ? 'Ремонт' : 'Эвакуация'}: ${delta} кр. (100 HP)`
-          );
-        resolve?.(profile);
-      } else if (resolve) resolve(errors[status]);
-      else notify(errors[status]);
+      resolve?.(
+        status === 'ready' || status === 'repaired' || status === 'evacuated'
+          ? profile
+          : status
+      );
+      receive(profile, message, !!resolve);
     }
   );
   signal.addEventListener(
     'abort',
     () => {
       unsubscribe();
-      for (const finish of pending.values())
-        finish('Связь с комнатой потеряна.');
+      for (const finish of pending.values()) finish('disconnected');
     },
     { once: true }
   );
 
-  function send(request: GarageRequest): Promise<PlayerProfile | string> {
-    if (signal.aborted) return Promise.resolve('Связь с комнатой потеряна.');
+  return function send(request: GarageRequest): Promise<Reply> {
+    if (signal.aborted) return Promise.resolve('disconnected');
+    if (pending.has(request.eventId)) return Promise.resolve('conflict');
     return new Promise((resolve) => {
-      const finish = (result: PlayerProfile | string) => {
+      const finish = (result: Reply) => {
         clearTimeout(timer);
         pending.delete(request.eventId);
         resolve(result);
       };
-      const timer = setTimeout(
-        () => finish('Нет ответа сервера. Проверьте гараж.'),
-        12000
-      );
+      const timer = setTimeout(() => finish('timeout'), 12000);
       pending.set(request.eventId, finish);
-      room.send(raceMessages.garage, request);
+      try {
+        room.send(raceMessages.garage, request);
+      } catch {
+        finish('disconnected');
+      }
     });
-  }
-
-  function act(kind: 'select' | 'repair', vehicleId: VehicleId) {
-    void send({ kind, vehicleId, eventId: actionId() }).then((result) => {
-      if (typeof result === 'string') notify(result);
-    });
-  }
-
-  return {
-    get profile() {
-      return profile;
-    },
-    repair(vehicleId: VehicleId) {
-      act('repair', vehicleId);
-    },
-    open(vehicleId: VehicleId) {
-      if (!profile) return;
-      openOnlineGarage(
-        profile,
-        vehicleId,
-        (command: GarageCommand) => {
-          if (command.kind !== 'buy' && command.kind !== 'upgrade')
-            return Promise.resolve(errors.invalid);
-          return send(command);
-        },
-        (id) => {
-          if (id !== vehicleId) act('select', id);
-        }
-      );
-    },
   };
 }

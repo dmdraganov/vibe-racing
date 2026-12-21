@@ -18,38 +18,17 @@ const clamp = (x) => Math.max(0, Math.min(1, x));
 // contains the wheel face, a separate rotor below it and the tread at right.
 const face = (y, z) => [0.35 + y, 0.35 + z];
 const rotor = (y, z) => [0.15 + y * 0.84, 0.85 + z * 0.84];
-const scale = (car) => (car === '370z' ? 1.06 : 0.349 / 0.341);
-const count = (car) => (car === '370z' ? 8 : 10);
-
-function spoke(car, i, v) {
-  const bow = sin(v * PI);
+function spoke(wheel, i, v) {
   const r = 0.041 + 0.196 * v;
-  if (car === '370z') {
-    const w =
-      0.028 - 0.008 * bow + 0.008 * Math.exp(-(((v - 0.17) / 0.13) ** 2));
-    return [
-      r,
-      (i * tau) / 8 + 0.17 + 0.023 * bow,
-      w,
-      0.071 + 0.044 * clamp((v - 0.09) / 0.79) ** 0.57,
-      0.011,
-    ];
-  }
-  return [
-    r,
-    (i * tau) / 10 + 0.028 * bow,
-    0.018 - 0.006 * bow,
-    0.064 + 0.042 * sin(v * 2),
-    0.014,
-  ];
+  return [r, ...wheel.spoke((i * tau) / wheel.count, v, sin(v * PI))];
 }
 
 // Orthographic depth bake. Both sides use the same local +Y,+Z texture
 // axes. Reject the rotor, barrel back and any stationary caliper.
-function project(car, high, size) {
+function project(wheel, high, size) {
   const depth = new Float32Array(size * size);
   const samples = new Array(depth.length);
-  const k = size / scale(car);
+  const k = size / wheel.scale;
   const sign =
     Math.sign(high.flatMap(({ p }) => p).reduce((sum, [x]) => sum + x, 0)) || 1;
   for (const { name, p, norm, idx } of high) {
@@ -113,9 +92,9 @@ const alloy = [121, 121, 122, 87, 219];
 const chrome = [230, 233, 235, 36, 235];
 const barrel = [28, 29, 33, 108, 112];
 
-function bake(car, level, high) {
+function bake(wheel, level, high) {
   const size = [1024, 512, 512, 256][level];
-  const samples = project(car, high, size);
+  const samples = project(wheel, high, size);
   const color = Buffer.alloc(size * (4 * size + 1));
   const normal = Buffer.alloc(size * (3 * size + 1));
   const orm = Buffer.alloc(normal.length);
@@ -178,9 +157,9 @@ function bake(car, level, high) {
             nz = Math.max(0.35, c);
             light = 0.8 + 0.2 * c;
           } else if (level === 3 && r > 0.065 && r < 0.225) {
-            const [, angle, width] = spoke(car, 0, (r - 0.041) / 0.196);
-            const t = ((Math.atan2(z, y) - angle) * count(car)) / tau;
-            if ((abs(t - Math.round(t)) * tau * r) / count(car) > width)
+            const [, angle, width] = spoke(wheel, 0, (r - 0.041) / 0.196);
+            const t = ((Math.atan2(z, y) - angle) * wheel.count) / tau;
+            if ((abs(t - Math.round(t)) * tau * r) / wheel.count > width)
               alpha = 0;
           }
         }
@@ -205,10 +184,10 @@ function bake(car, level, high) {
   ];
 }
 
-export function wheelMaterial(car, level, high, addTexture) {
-  const name = `${car}-wheel-lod${level}`;
+export function wheelMaterial({ id, wheel }, level, high, addTexture) {
+  const name = `${id}-wheel-lod${level}`;
   const [baseColorTexture, normalTexture, metallicRoughnessTexture] = bake(
-    car,
+    wheel,
     level,
     high
   ).map((buffer, i) =>
@@ -224,13 +203,13 @@ export function wheelMaterial(car, level, high, addTexture) {
   };
 }
 
-export function buildWheel(car, level, side, material) {
+export function buildWheel(wheel, level, side, material) {
   const p = [],
     norm = [],
     uv = [],
     tan = [],
     idx = [];
-  const k = scale(car);
+  const k = wheel.scale;
   const segments = [36, 24, 16, 16][level];
 
   function vertex(x, r, a, axial, radial, map = face) {
@@ -381,13 +360,13 @@ export function buildWheel(car, level, side, material) {
               [-1, 1],
               [1, 1],
             ];
-    for (let i = 0; i < count(car); i++) {
+    for (let i = 0; i < wheel.count; i++) {
       for (let h = 1; h < section.length; h++) {
         const edge = section.slice(h - 1, h + 1);
         const visible = edge.every(([, height]) => height === 1);
         const rows = Array.from({ length: steps + 1 }, (_, j) => {
           const [r, a, width, x, depth] = spoke(
-            car,
+            wheel,
             i,
             0.09 + (0.91 * j) / steps
           );

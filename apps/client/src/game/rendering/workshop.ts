@@ -8,7 +8,6 @@ import type { SceneDetail } from './detail.ts';
 
 interface Site {
   root: TransformNode;
-  shell: TransformNode;
   color: Color3;
 }
 
@@ -16,27 +15,29 @@ export async function loadWorkshops(
   scene: Scene,
   sites: Site[],
   paths: readonly string[],
-  detail: SceneDetail
+  detail: SceneDetail,
+  shell: TransformNode
 ) {
   if (scene.isDisposed) return;
-  const levels = sites.map(() => new Map<number, TransformNode>());
+  const levels = new Map<number, TransformNode[]>();
+  let shellVisible = true;
   scene.onBeforeRenderObservable.add(() => {
     const eye = scene.activeCamera?.position;
-    if (!eye) return;
-    sites.forEach(({ root, shell }, index) => {
+    const fallback = levels.get(1) ?? levels.values().next().value;
+    if (!eye || !fallback) return;
+    sites.forEach(({ root }, index) => {
       const distance = Math.hypot(
         eye.x - root.position.x,
         eye.z - root.position.z
       );
-      const models = levels[index]!;
-      const best =
-        models.get(detail.workshopLevel(distance)) ??
-        models.get(1) ??
-        models.get(2) ??
-        models.get(0);
-      shell.setEnabled(!best);
-      for (const model of models.values()) model.setEnabled(model === best);
+      const best = levels.get(detail.workshopLevel(distance)) ?? fallback;
+      for (const models of levels.values())
+        models[index]?.setEnabled(models === best);
     });
+    if (shellVisible) {
+      shell.dispose();
+      shellVisible = false;
+    }
   });
   await Promise.all(
     paths.map(async (path, level) => {
@@ -45,7 +46,8 @@ export async function loadWorkshops(
         asset.dispose();
         return;
       }
-      sites.forEach(({ root, color }, index) => {
+      scene.onDisposeObservable.addOnce(() => asset.dispose());
+      const models = sites.map(({ root, color }) => {
         const model = new TransformNode(`workshop LOD${level}`, scene);
         model.parent = root;
         model.setEnabled(false);
@@ -65,9 +67,9 @@ export async function loadWorkshops(
             mesh.material = accent;
           }
         }
-        levels[index]!.set(level, model);
+        return model;
       });
-      scene.onDisposeObservable.addOnce(() => asset.dispose());
+      levels.set(level, models);
     })
   );
 }

@@ -373,16 +373,8 @@ function contactShadow() {
   return shade;
 }
 
-const movingParts = new WeakMap<
-  TransformNode,
-  | ((travel: number, braking: boolean, steering: number) => void)
-  | {
-      mesh: Mesh;
-      dim: StandardMaterial;
-      bright: StandardMaterial;
-      wheels: Mesh[];
-    }
->();
+type Animate = (travel: number, braking: boolean, steering: number) => void;
+const movingParts = new WeakMap<TransformNode, Animate>();
 
 export function updateRoadster(
   car: TransformNode,
@@ -395,18 +387,7 @@ export function updateRoadster(
     (pose.z - car.position.z) * cos(pose.yaw);
   car.position.set(pose.x, pose.y, pose.z);
   car.rotation.y = pose.yaw;
-  const parts = movingParts.get(car);
-  if (!parts) return;
-  if (typeof parts === 'function') return parts(travel, braking, steering);
-  const material = braking ? parts.bright : parts.dim;
-  if (parts.mesh.material !== material) parts.mesh.material = material;
-  for (const wheel of parts.wheels) {
-    const left = wheel.position.x < 0;
-    wheel.rotation.y =
-      (left ? PI : 0) + (wheel.position.z > 0 ? steering * 0.44 : 0);
-    wheel.rotation.x =
-      (wheel.rotation.x + ((left ? -1 : 1) * travel) / wheel.position.y) % tau;
-  }
+  movingParts.get(car)?.(travel, braking, steering);
 }
 
 function bakeModel(scene: Scene, id: Coupe) {
@@ -466,27 +447,37 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
     contact.scaling.set(widthScale, 1, lengthScale);
     if ('model' in config) {
       contact.setEnabled(false);
-      movingParts.set(
+      let fallback: { root: TransformNode; animate: Animate } | undefined;
+      const animate = load(
         car,
-        load(
-          car,
-          config.model,
-          (loaded) => {
-            contact.setEnabled(true);
-            // Keep the car visible and drivable even if every GLB request failed.
-            if (!loaded) addCoupe('gtr');
-            ready?.();
-          },
-          ready !== undefined
-        )
+        config.model,
+        (loaded) => {
+          if (loaded && fallback) {
+            fallback.root.dispose();
+            fallback = undefined;
+            return;
+          }
+          if (!loaded) {
+            const root = new TransformNode('temporary coupe', scene);
+            root.parent = car;
+            fallback = { root, animate: addCoupe('gtr', root) };
+          }
+          contact.setEnabled(true);
+          ready?.();
+        },
+        ready !== undefined
       );
+      movingParts.set(car, (travel, brake, turn) => {
+        animate(travel, brake, turn);
+        fallback?.animate(travel, brake, turn);
+      });
     } else {
-      addCoupe(config.id);
+      movingParts.set(car, addCoupe(config.id, car));
       ready?.();
     }
     return car;
 
-    function addCoupe(vehicleId: Coupe) {
+    function addCoupe(vehicleId: Coupe, parent: TransformNode): Animate {
       let model = models.get(vehicleId);
       if (!model) {
         model = bakeModel(scene, vehicleId);
@@ -494,20 +485,15 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
       }
       const { body, details, screen, lamps, tail, wheel } = model;
       coupe ??= materials.coupe();
-      body(car, 'body', coupe.paint(color));
-      const trim = details(car, 'trim', coupe.trim);
+      body(parent, 'body', coupe.paint(color));
+      const trim = details(parent, 'trim', coupe.trim);
       detail?.addTrim(trim);
-      screen(car, 'windscreen', coupe.glass);
-      lamps(car, 'lamps', bulbs);
+      screen(parent, 'windscreen', coupe.glass);
+      lamps(parent, 'lamps', bulbs);
       const wheels: Mesh[] = [];
-      movingParts.set(car, {
-        mesh: tail(car, 'brakes', dim),
-        dim,
-        bright,
-        wheels,
-      });
+      const brakes = tail(parent, 'brakes', dim);
       // Scale the panels before adding the hubs so longer bodies keep round tyres.
-      for (const panel of car.getChildMeshes()) {
+      for (const panel of parent.getChildMeshes()) {
         panel.receiveShadows =
           panel.name === 'body' || panel.name === 'windscreen';
         panel.scaling.set(widthScale, 1, lengthScale);
@@ -516,7 +502,7 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
       for (const s of [-1, 1]) {
         for (const z of [-axle, axle]) {
           const name = `wheel_${z > 0 ? 'f' : 'r'}${s > 0 ? 'r' : 'l'}`;
-          const hub = wheel(car, name, coupe.wheels);
+          const hub = wheel(parent, name, coupe.wheels);
           wheels.push(hub);
           hub.scaling.set(widthScale, tyreScale, tyreScale);
           hub.position.set(
@@ -527,6 +513,18 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
           if (s < 0) hub.rotation.y = PI;
         }
       }
+      return (travel, braking, steering) => {
+        const material = braking ? bright : dim;
+        if (brakes.material !== material) brakes.material = material;
+        for (const wheel of wheels) {
+          const left = wheel.position.x < 0;
+          wheel.rotation.y =
+            (left ? PI : 0) + (wheel.position.z > 0 ? steering * 0.44 : 0);
+          wheel.rotation.x =
+            (wheel.rotation.x + ((left ? -1 : 1) * travel) / wheel.position.y) %
+            tau;
+        }
+      };
     }
   };
 }

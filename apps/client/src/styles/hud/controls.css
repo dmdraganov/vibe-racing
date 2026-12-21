@@ -1,0 +1,53 @@
+.controls {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5em 1.3em;
+  width: calc(100% - var(--gauge) * 2.1);
+  margin: 0;
+  font-size: clamp(0.7rem, 1vw, 0.95rem);
+}
+
+.controls div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+}
+
+.controls kbd {
+  background: #161a29c9;
+  box-shadow: 0 1px #fff3e6b0;
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  font: 700 0.95em system-ui;
+}
+
+.controls dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+@media (max-width: 720px) {
+  .controls {
+    gap: 0.5em 0.8em;
+  }
+}
+
+@media (max-width: 540px) {
+  .controls {
+    width: 100%;
+    bottom: calc(100% + 0.75rem);
+  }
+}
+
+@media (max-height: 450px) {
+  .controls {
+    font-size: 0.6rem;
+    width: calc(100% - var(--gauge) * 2);
+    bottom: 0;
+  }
+}

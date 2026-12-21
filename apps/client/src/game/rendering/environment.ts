@@ -10,7 +10,7 @@ import type { Environment } from '@game/core';
 import type { RoadGraph, Position } from '@game/content';
 import { createRain, type WeatherCar } from '../effects/rain.ts';
 import { addSky, addWater, roadLighting } from './bay-surfaces.ts';
-import { preset, type Graphics } from '../../ui/graphics.ts';
+import { preset, type Graphics } from '../../settings/graphics.ts';
 import type { SceneDetail } from './detail.ts';
 import { lightScene } from './lighting.ts';
 import { trackReflections } from './bay-reflections.ts';

@@ -1,6 +1,9 @@
 export { createWorld } from './physics/world.ts';
 export {
   settleGarage,
+  repairDecision,
+  damageStep,
+  type RepairDecision,
   setupKey,
   stockVehicle,
   tuneVehicle,
@@ -11,6 +14,9 @@ export {
 } from './garage.ts';
 export {
   createProfile,
+  driftOutcome,
+  pursuitOutcome,
+  type RaceAttempt,
   isNightHour,
   raceOutcome,
   recordKey,
@@ -39,6 +45,7 @@ export {
 } from './race/online-circuit.ts';
 export { createRoadRoute, offsetRoad } from './tracks/road.ts';
 export { buildRoadWorld, type RoadWorld } from './tracks/road-world.ts';
+export { buildSprint } from './tracks/sprint.ts';
 export {
   createFreeDrive,
   type DriveSnapshot,

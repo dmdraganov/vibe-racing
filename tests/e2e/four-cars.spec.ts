@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { joinRoom, roomControl, unlockNextRoom } from './room.ts';
 import {
   attachPair,
   measureStraight,
@@ -51,21 +52,14 @@ for (const quality of qualities) {
         const vehicles = ['gtr', '911-gt3-rs-992', 'm3-g80', '370z'] as const;
         await chooseCar(player, vehicles[index]!);
       }
-      await player.locator('#online-name').fill(names[index]!);
-      if (code) await player.locator('#join-code').fill(code);
-      await player.locator(code ? '#join-room' : '#create-room').click();
-      await expect(player.locator('#online-room')).toBeVisible({
-        timeout: 20_000,
-      });
-      code = await player.locator('#room-code').innerText();
+      if (storm && player === page) await unlockNextRoom(page);
+      code = await joinRoom(player, names[index]!, code, 20_000);
     }
     await expect(view.locator('#room-players li')).toHaveCount(4);
     await view.bringToFront();
     const display = await readDisplay(view, hardware);
     const operation = storm ? 'night-storm' : 'rain';
-    expect((await request.post(`/game/__e2e/${code}/${operation}`)).ok()).toBe(
-      true
-    );
+    await roomControl(request, code)(operation);
     await view.waitForFunction(
       () => window.readRoom().environment.wetness === 1
     );

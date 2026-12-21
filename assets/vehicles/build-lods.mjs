@@ -1,9 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { geometryWriter } from './geometry.mjs';
 import { readHighPoly, reduceParts, farMirrors } from './lod-mesh.mjs';
 import { atlas } from './atlas.mjs';
 import { buildWheel, wheelMaterial } from './wheels.mjs';
 import { bake } from './mx5/cavities.mjs';
+import { vehicleIds, vehicleProfile } from './registry.mjs';
 
 function build(car, high, level) {
   const writer = geometryWriter();
@@ -61,12 +62,12 @@ function build(car, high, level) {
         delete paint.tan;
       }
     }
-    if (car === '370z' && level >= 1) {
+    const gap = car.windshieldGap?.[level];
+    if (gap) {
       // The glass sits on a closed roof. Compensate for chord error at distance.
       const glass = panels.find((m) => m.name === 'Laminated windshield');
       glass.p = glass.p.map(([x, y, z]) => {
         const outer = Math.abs(x) > 0.58;
-        const gap = [0, 0.003, 0.009, 0.017][level];
         return [
           x + (outer ? Math.sign(x) * gap : 0),
           y + gap * Math.min(1, Math.max(0, (1.335 - y) / 0.07)),
@@ -97,7 +98,9 @@ function build(car, high, level) {
     let parts;
     if (name === 'body') parts = body(source);
     else if (name.startsWith('wheel_'))
-      parts = [buildWheel(car, level, name.endsWith('l') ? -1 : 1, wheel)];
+      parts = [
+        buildWheel(car.wheel, level, name.endsWith('l') ? -1 : 1, wheel),
+      ];
     else parts = reduceParts(source, level, steering ? 'steer' : undefined);
     if (!parts.length) {
       if (!steering) throw Error(`Missing ${name} LOD${level}`);
@@ -111,7 +114,7 @@ function build(car, high, level) {
   const doc = {
     asset: {
       version: '2.0',
-      generator: 'AFTERLIGHT / ' + car + ' LOD' + level,
+      generator: `AFTERLIGHT / ${car.id} LOD${level}`,
     },
     extensionsUsed: ['KHR_materials_clearcoat'],
     scenes: [{ nodes: [0] }],
@@ -143,13 +146,12 @@ function build(car, high, level) {
   ]);
 }
 
-for (const [car, name] of [
-  ['370z', 'Nissan-370Z'],
-  ['mx5', 'Mazda-MX5-ND'],
-]) {
-  const dir = new URL(`./${car}/`, import.meta.url);
-  const high = readHighPoly(new URL(name + '.glb', dir));
-  if (car === '370z') {
+const check = process.argv.includes('--check');
+for (const id of vehicleIds) {
+  const car = vehicleProfile(id);
+  const dir = new URL(`./${id}/`, import.meta.url);
+  const high = readHighPoly(new URL(car.source, dir));
+  if (car.bakeCavities) {
     const parts = high.nodes.map(({ mesh }, id) => [
       id,
       new Map(high.meshes[mesh].map((m) => [m.name, m])),
@@ -159,10 +161,17 @@ for (const [car, name] of [
       if (part.ao) part.ao = Array.from(part.ao, (x) => 0.55 + 0.45 * x);
     }
   }
-  for (let level = 0; level < 4; level++) {
-    const file = `${car}-lod${level}.glb`;
+  for (const [level, file] of car.files.entries()) {
     const bytes = build(car, high, level);
-    writeFileSync(new URL(file, dir), bytes);
+    const target = new URL(file, dir);
+    if (check) {
+      if (!bytes.equals(readFileSync(target))) {
+        console.error(
+          `${file}: результат сборки отличается от сохранённого файла`
+        );
+        process.exitCode = 1;
+      }
+    } else writeFileSync(target, bytes);
     console.log(file, bytes.length);
   }
 }

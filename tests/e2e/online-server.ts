@@ -16,11 +16,18 @@ import {
 class TestRaceRoom extends RaceRoom {
   protected override readonly weatherRandom = replayWeatherRandom;
   private held = false;
+  private unlockFleet = false;
+
+  override async onCreate(options?: { unlockFleet?: boolean }) {
+    this.unlockFleet = options?.unlockFleet === true;
+    await super.onCreate();
+  }
 
   // The mixed-class replay and visual benchmark need an unlocked test fleet.
   // Persistent profile tests always run against real ownership in PostgreSQL.
   protected override temporaryProfile() {
     const profile = super.temporaryProfile();
+    if (!this.unlockFleet) return profile;
     for (const id of Object.keys(playableVehicles)) {
       if (profile.garage[id]) continue;
       profile.ownedVehicles.push(id);

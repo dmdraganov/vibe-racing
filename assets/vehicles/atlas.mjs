@@ -18,31 +18,15 @@ const patterns = new Map([
   ['Anthracite hide', 'leather'],
 ]);
 
-// Mean multipliers of the grayscale maps embedded by the 370Z generator.
-const nissanMaps = new Map([
-  ['Carbon bonnet', [0.43, 0.72]],
-  ['Sport rubber', [0.605, 0.808]],
-  ['Brushed alloy', [0.61, 0.745]],
-  ['Forged gunmetal', [0.755, 0.788]],
-]);
-
-function swatch(car, { name, material }) {
+function swatch(trim, { name, material }) {
   const pbr = material.pbrMetallicRoughness ?? {};
   const pattern = patterns.get(name);
   let color = pbr.baseColorFactor?.slice(0, 3) ?? [1, 1, 1];
   let roughness = pbr.roughnessFactor ?? 1;
   const metal = pbr.metallicFactor ?? 1;
-  const [albedoScale, roughnessScale] = nissanMaps.get(name) ?? [1, 1];
-  if (car === '370z') {
-    if (pbr.baseColorTexture) color = color.map((v) => v * albedoScale);
-    if (pbr.metallicRoughnessTexture) roughness *= roughnessScale;
-  } else if (pattern) {
-    // MX-5 compensates the base factor for its tile and stores roughness in G.
-    const hide = pattern === 'leather';
-    if (pbr.baseColorTexture)
-      color = color.map((v) => v * (hide ? 0.615 : 0.43));
-    if (pbr.metallicRoughnessTexture) roughness *= hide ? 0.59 : 0.27;
-  }
+  const [albedoScale, roughnessScale] = trim.get(name) ?? [1, 1];
+  if (pbr.baseColorTexture) color = color.map((v) => v * albedoScale);
+  if (pbr.metallicRoughnessTexture) roughness *= roughnessScale;
   return { name, color, roughness, metal, pattern };
 }
 
@@ -134,12 +118,12 @@ function include(b, [u, v]) {
   b[3] = Math.max(b[3], v);
 }
 
-export function atlas(car, level, high, addTexture) {
+export function atlas({ id: car, trim }, level, high, addTexture) {
   const cells = new Map();
   for (const part of high) {
     if (separate.has(part.name)) continue;
     if (!cells.has(part.name)) {
-      const cell = swatch(car, part);
+      const cell = swatch(trim, part);
       if (level >= 2) cell.pattern = undefined;
       cell.bounds = [Infinity, Infinity, -Infinity, -Infinity];
       cell.uvBounds = [...cell.bounds];

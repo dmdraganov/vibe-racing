@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './solo.ts';
 import {
   attachPair,
   measureStraight,
@@ -20,10 +21,6 @@ for (const quality of qualities) {
     page,
   }, info) => {
     test.setTimeout(120_000);
-    await page.route(
-      (url) => url.pathname.startsWith('/game/'),
-      (route) => route.abort()
-    );
     await prepareDrive(page, quality);
     await page.getByRole('button', { name: 'Заезд на время' }).click();
     await expect(page.locator('#race-message')).toHaveText('3');

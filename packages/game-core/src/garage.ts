@@ -7,13 +7,66 @@ import type {
   VehicleHandling,
 } from '@game/content';
 import type { PlayerProfile } from './progression.ts';
+import type { DriveState } from './simulation/free-drive.ts';
+import { nearestRepair, repairLocation } from './tracks/repair.ts';
+import type { RoadWorld } from './tracks/road-world.ts';
+import { clampVehicleHp, fullVehicleHp as fullHp } from './vehicles/health.ts';
 
 export interface VehicleState {
   hp: number;
   levels: Levels;
 }
 
-const fullHp = 100;
+function repairCost(hp: number, rules: EconomySettings) {
+  return Math.ceil(Math.max(0, fullHp - hp) * rules.repairPerHp);
+}
+
+export type RepairDecision =
+  | { allowed: true; cost: number }
+  | {
+      allowed: false;
+      reason:
+        | 'outside'
+        | 'healthy'
+        | 'bay'
+        | 'apron'
+        | 'speed'
+        | 'profile'
+        | 'insufficient';
+      cost: number;
+    };
+
+export function repairDecision(
+  world: RoadWorld,
+  car: Pick<DriveState, 'x' | 'y' | 'z' | 'speed' | 'hp'>,
+  credits: number | undefined,
+  rules: EconomySettings
+): RepairDecision {
+  const location = repairLocation(world, car);
+  const cost = repairCost(car.hp, rules);
+  if (!location) return { allowed: false, reason: 'outside', cost };
+  if (car.hp >= fullHp) return { allowed: false, reason: 'healthy', cost };
+  if (location !== 'marked') return { allowed: false, reason: location, cost };
+  if (Math.abs(car.speed) > rules.repairSpeedKmh / 3.6)
+    return { allowed: false, reason: 'speed', cost };
+  if (credits === undefined) return { allowed: false, reason: 'profile', cost };
+  if (credits < cost) return { allowed: false, reason: 'insufficient', cost };
+  return { allowed: true, cost };
+}
+
+/** Pass the unchanged post-impact state to the race before applying evacuation. */
+export function damageStep(
+  world: RoadWorld,
+  before: Pick<DriveState, 'hp'>,
+  after: Pick<DriveState, 'hp' | 'x' | 'y' | 'z'>
+) {
+  const damage = Math.max(0, before.hp - after.hp);
+  const evacuation =
+    damage > 0 && after.hp === 0
+      ? { pose: nearestRepair(world, after), hp: fullHp }
+      : undefined;
+  return { damage, evacuation };
+}
 
 export function stockVehicle(): VehicleState {
   return {
@@ -57,7 +110,8 @@ export function tuneVehicle(
         (1 + turbo.topSpeed * levels.turbo + gear.topSpeed * levels.gear),
       braking: base.braking * (1 + brake.braking * levels.brake),
       lateralDamping:
-        base.lateralDamping * (1 + suspension.lateralDamping * levels.suspension),
+        base.lateralDamping *
+        (1 + suspension.lateralDamping * levels.suspension),
       steeringRate:
         base.steeringRate * (1 + suspension.steeringRate * levels.suspension),
       grip: base.grip * (1 + tire.grip * levels.tire),
@@ -119,7 +173,8 @@ export function settleGarage(
   }
   const { vehicleId } = command;
   const vehicle = vehicles[vehicleId];
-  if (!command.eventId || !vehicle || vehicle.id !== vehicleId) return 'invalid';
+  if (!command.eventId || !vehicle || vehicle.id !== vehicleId)
+    return 'invalid';
 
   let ownedVehicles = profile.ownedVehicles;
   let state = profile.garage[vehicleId];
@@ -145,14 +200,14 @@ export function settleGarage(
       }
       case 'repair':
         if (command.hp !== state.hp || state.hp >= fullHp) return 'invalid';
-        cost = Math.ceil((fullHp - state.hp) * rules.repairPerHp);
+        cost = repairCost(state.hp, rules);
         state = { ...state, hp: fullHp };
         break;
       case 'damage': {
         if (!Number.isSafeInteger(command.damage) || command.damage <= 0)
           return 'invalid';
-        const hp = state.hp - command.damage;
-        evacuated = hp <= 0;
+        const hp = clampVehicleHp(state.hp - command.damage);
+        evacuated = hp === 0;
         if (evacuated) cost = Math.min(profile.credits, rules.evacuationCost);
         state = { ...state, hp: evacuated ? fullHp : hp };
         break;

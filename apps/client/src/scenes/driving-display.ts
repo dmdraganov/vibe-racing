@@ -2,6 +2,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { createDisplay } from '../game/rendering/display.ts';
 import { preferences, preferencesDialog } from '../ui/preferences.ts';
+import { required } from '../ui/dom.ts';
 
 export function bindDrivingDisplay(
   engine: Engine,
@@ -12,8 +13,8 @@ export function bindDrivingDisplay(
   const display = createDisplay(scene);
   const counter = document.createElement('span');
   counter.id = 'fps-counter';
-  document.querySelector('#drive-canvas')!.after(counter);
-  const support = preferencesDialog.querySelector('#display-support')!;
+  required(document, '#drive-canvas').after(counter);
+  const support = required(preferencesDialog, '#display-support');
   let scale = 0;
   let next = 0;
   let start = performance.now();

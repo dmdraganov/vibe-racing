@@ -1,0 +1,118 @@
+.results-course {
+  margin: 0 0 0.35rem;
+  color: #ffc078;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+}
+
+#race-results {
+  width: min(20rem, 80vw);
+  box-sizing: border-box;
+}
+
+#online-results {
+  width: min(46rem, 90vw);
+  box-sizing: border-box;
+}
+
+.results-scroll {
+  overflow-x: auto;
+}
+
+#online-results table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#online-results th,
+#online-results td {
+  padding: 0.55rem 0.4rem;
+  border-bottom: 1px solid #8794ab66;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.results-data {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.55rem 0.7rem;
+  font-size: 0.875rem;
+}
+
+.results-data dt {
+  color: #c3c4d2;
+}
+
+.results-data dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-data .result-total {
+  border-top: 1px solid #8794ab66;
+  padding-top: 0.6rem;
+  color: #ffc078;
+  font-weight: 750;
+}
+
+.reward-strip {
+  margin-block: 0.75rem;
+}
+
+.reward-strip[data-status='saved'] {
+  --profile-accent: #76ffed;
+}
+
+.reward-strip[data-status='saved'] .reward-notes {
+  margin-top: 0.35rem;
+}
+
+.reward-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.65rem;
+}
+
+.record-badge {
+  margin: 0;
+  color: #76ffed;
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
+.record-badge::before {
+  content: '';
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin-inline-end: 0.55em;
+  background: currentColor;
+  transform: translateY(-0.15em) rotate(45deg);
+}
+
+#retry-solo-save {
+  color: #ffc078;
+  font-size: 0.85rem;
+}
+
+@media (max-height: 450px) {
+  #race-results,
+  #online-results {
+    padding: 0.9rem;
+  }
+  #race-results h2,
+  #online-results h2 {
+    font-size: 1.65rem;
+    margin-bottom: 0.65rem;
+  }
+  #race-results button,
+  #online-results button {
+    padding-block: 0.45rem;
+  }
+}

@@ -6,7 +6,8 @@ import {
   profile,
   screenSettings,
   type Graphics,
-} from './graphics.ts';
+} from '../settings/graphics.ts';
+import { byId, required } from './dom.ts';
 
 const key = 'afterlight.preferences';
 
@@ -38,8 +39,7 @@ function load() {
 
 const current = load();
 export const preferences: Readonly<typeof current> = current;
-export const preferencesDialog =
-  document.querySelector<HTMLDialogElement>('#preferences')!;
+export const preferencesDialog = required(document, '#preferences', 'dialog');
 
 const details: Record<keyof Graphics, [string, string]> = {
   distance: [
@@ -99,27 +99,31 @@ function optionText(id: keyof Graphics, value: Graphics[keyof Graphics]) {
 }
 
 function bindGraphics(dialog: HTMLDialogElement) {
-  const scale = dialog.querySelector<HTMLInputElement>('#render-scale')!;
-  const limit = dialog.querySelector<HTMLSelectElement>('#fps-limit')!;
-  const fps = dialog.querySelector<HTMLInputElement>('#show-fps')!;
-  const fullscreen = dialog.querySelector<HTMLInputElement>('#fullscreen')!;
-  const canvas = document.querySelector<HTMLCanvasElement>('#drive-canvas')!;
-  const radios = dialog.querySelectorAll<HTMLInputElement>('[name="quality"]');
+  const scale = required(dialog, '#render-scale', 'input');
+  const limit = required(dialog, '#fps-limit', 'select');
+  const fps = required(dialog, '#show-fps', 'input');
+  const fullscreen = required(dialog, '#fullscreen', 'input');
+  const canvas = required(document, '#drive-canvas', 'canvas');
+  const radios = levels.map((level) => ({
+    level,
+    input: required(dialog, `input[name="quality"][value="${level}"]`, 'input'),
+  }));
   const options = new Map<keyof Graphics, HTMLSelectElement>();
-  const summary = dialog.querySelector('#quality-summary')!;
+  const summary = byId('quality-summary', dialog);
+  const scaleLabel = required(dialog, 'output[for="render-scale"]', 'output');
+  const resolutionLabel = byId('resolution', dialog);
+  const error = byId('screen-error', dialog);
   function resolution() {
     const ratio = current.renderScale / 100;
     const active = canvas.clientWidth > 0;
     const width = active ? canvas.width : Math.floor(innerWidth * ratio);
     const height = active ? canvas.height : Math.floor(innerHeight * ratio);
-    dialog.querySelector('output[for="render-scale"]')!.textContent =
-      `${current.renderScale}%`;
-    dialog.querySelector('#resolution')!.textContent =
-      `${width} × ${height} · Профиль графики не меняет масштаб.`;
+    scaleLabel.value = `${current.renderScale}%`;
+    resolutionLabel.textContent = `${width} × ${height} · Профиль графики не меняет масштаб.`;
   }
   function sync() {
     const selected = profile(current.graphics);
-    for (const radio of radios) radio.checked = radio.value === selected;
+    for (const { level, input } of radios) input.checked = level === selected;
     summary.textContent = selected ? '' : 'Пользовательские настройки';
     for (const [id, control] of options)
       control.value = String(current.graphics[id]);
@@ -131,7 +135,8 @@ function bindGraphics(dialog: HTMLDialogElement) {
   for (const value of limits)
     limit.add(new Option(value ? String(value) : 'Без лимита', String(value)));
   limit.oninput = () => {
-    current.fpsLimit = limits[limit.selectedIndex]!;
+    const value = limits[limit.selectedIndex];
+    if (value !== undefined) current.fpsLimit = value;
   };
   fps.oninput = () => {
     current.showFps = fps.checked;
@@ -150,7 +155,6 @@ function bindGraphics(dialog: HTMLDialogElement) {
     fullscreen.checked = !!document.fullscreenElement;
   });
   fullscreen.onchange = async () => {
-    const error = dialog.querySelector('#screen-error')!;
     error.textContent = '';
     try {
       if (fullscreen.checked)
@@ -161,9 +165,9 @@ function bindGraphics(dialog: HTMLDialogElement) {
       error.textContent = 'Браузер не разрешил сменить режим экрана.';
     }
   };
-  for (const radio of radios)
-    radio.oninput = () => {
-      current.graphics = preset(levels.find((v) => v === radio.value)!);
+  for (const { level, input } of radios)
+    input.oninput = () => {
+      current.graphics = preset(level);
       sync();
     };
   for (const id of Object.keys(choices) as (keyof Graphics)[]) {
@@ -173,9 +177,11 @@ function bindGraphics(dialog: HTMLDialogElement) {
       select.add(new Option(optionText(id, value), String(value)));
     }
     select.oninput = () => {
+      const value = choices[id][select.selectedIndex];
+      if (value === undefined) return;
       current.graphics = {
         ...current.graphics,
-        [id]: choices[id][select.selectedIndex],
+        [id]: value,
       };
       sync();
     };
@@ -185,33 +191,41 @@ function bindGraphics(dialog: HTMLDialogElement) {
     label.title = hint;
     select.setAttribute('aria-description', hint);
     const effect = ['wetRoad', 'rain', 'spray', 'particles'].includes(id);
-    dialog
-      .querySelector(effect ? '#effect-options' : '#detail-options')!
-      .append(label);
+    byId(effect ? 'effect-options' : 'detail-options', dialog).append(label);
     options.set(id, select);
   }
-  const reset = dialog.querySelector<HTMLButtonElement>('#reset-graphics')!;
+  const reset = required(dialog, '#reset-graphics', 'button');
   reset.onclick = () => {
     Object.assign(current, screenSettings({}));
     sync();
     reset.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  const tabs = dialog.querySelectorAll<HTMLButtonElement>(
-    '.settings-tabs button'
-  );
+  const tabs = (['graphics-panel', 'audio-panel'] as const).map((id) => ({
+    id,
+    button: required(
+      dialog,
+      `.settings-tabs button[aria-controls="${id}"]`,
+      'button'
+    ),
+    panel: byId(id, dialog),
+  }));
+  const body = required(dialog, '.settings-body');
   for (const tab of tabs)
-    tab.onclick = () => {
-      for (const button of tabs) {
-        button.setAttribute('aria-pressed', String(tab === button));
-        document.getElementById(button.getAttribute('aria-controls')!)!.hidden =
-          tab !== button;
+    tab.button.onclick = () => {
+      for (const item of tabs) {
+        item.button.setAttribute('aria-pressed', String(tab === item));
+        item.panel.hidden = tab !== item;
       }
-      reset.hidden = tab.getAttribute('aria-controls') !== 'graphics-panel';
-      dialog.querySelector('.settings-body')!.scrollTop = 0;
+      reset.hidden = tab.id !== 'graphics-panel';
+      body.scrollTop = 0;
     };
   sync();
   return () => {
-    tabs[0]!.click();
+    required(
+      dialog,
+      '.settings-tabs button[aria-controls="graphics-panel"]',
+      'button'
+    ).click();
     resolution();
   };
 }
@@ -219,8 +233,8 @@ function bindGraphics(dialog: HTMLDialogElement) {
 export function bindPreferences() {
   const dialog = preferencesDialog;
   const openGraphics = bindGraphics(dialog);
-  const hint = dialog.querySelector('#setting-hint')!;
-  const hints: Record<string, string> = {
+  const hint = byId('setting-hint', dialog);
+  const hints = {
     'graphics-panel':
       'Выберите профиль графики или настройте каждый параметр отдельно.',
     'audio-panel': 'Общая громкость влияет и на музыку, и на эффекты.',
@@ -234,7 +248,7 @@ export function bindPreferences() {
     music: 'Громкость музыки.',
     muted: 'Отключить звук, сохранив уровни громкости.',
     'reset-graphics': 'Вернуть исходные параметры графики.',
-  };
+  } satisfies Record<string, string>;
   function describe(event: Event) {
     if (!(event.target instanceof Element)) return;
     const control =
@@ -244,10 +258,12 @@ export function bindPreferences() {
     const id = control.getAttribute('aria-controls') ?? control.id;
     hint.textContent =
       control.getAttribute('aria-description') ??
-      hints[id] ??
+      (Object.hasOwn(hints, id)
+        ? hints[id as keyof typeof hints]
+        : undefined) ??
       (control.closest('#audio-panel')
-        ? hints['audio-panel']!
-        : hints['graphics-panel']!);
+        ? hints['audio-panel']
+        : hints['graphics-panel']);
   }
   dialog.addEventListener('focusin', describe);
   dialog.addEventListener('pointerover', describe);
@@ -256,15 +272,13 @@ export function bindPreferences() {
   )) {
     button.addEventListener('click', () => {
       openGraphics();
-      hint.textContent = hints['graphics-panel']!;
+      hint.textContent = hints['graphics-panel'];
       dialog.showModal();
     });
   }
   for (const id of ['master', 'effects', 'music'] as const) {
-    const slider = dialog.querySelector<HTMLInputElement>(`#${id}`)!;
-    const label = dialog.querySelector<HTMLOutputElement>(
-      `output[for="${id}"]`
-    )!;
+    const slider = required(dialog, `#${id}`, 'input');
+    const label = required(dialog, `output[for="${id}"]`, 'output');
     slider.valueAsNumber = current[id];
     function update() {
       current[id] = slider.valueAsNumber;
@@ -273,7 +287,7 @@ export function bindPreferences() {
     update();
     slider.addEventListener('input', update);
   }
-  const muted = dialog.querySelector<HTMLInputElement>('#muted')!;
+  const muted = required(dialog, '#muted', 'input');
   muted.checked = current.muted;
   muted.addEventListener('input', () => {
     current.muted = muted.checked;

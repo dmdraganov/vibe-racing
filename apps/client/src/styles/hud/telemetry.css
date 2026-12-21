@@ -1,0 +1,78 @@
+.telemetry {
+  width: var(--gauge);
+  aspect-ratio: 1;
+  position: relative;
+  text-align: center;
+  font: italic 800 var(--gauge)/1 var(--display);
+  background: radial-gradient(
+    circle,
+    #101321bc 12%,
+    #161a2999 58%,
+    transparent 70%
+  );
+  margin: 0 -0.04em -0.04em 0;
+}
+
+.dial {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  filter: drop-shadow(0 1px 2px #101321);
+  color: #76ffed;
+}
+
+#dial-ticks {
+  text-anchor: middle;
+  font-size: 13px;
+  fill: #fff3e6;
+  text-shadow: none;
+}
+
+.telemetry:has(meter.active) .dial {
+  color: #ffc078;
+  filter: drop-shadow(0 0 4px #ff866ca8);
+}
+
+.speed {
+  position: absolute;
+  inset: 34% 0 auto;
+  font-size: 0.068em;
+}
+
+#drive-speed {
+  display: block;
+  font-size: 3.9em;
+  letter-spacing: -0.035em;
+}
+
+.telemetry label {
+  position: absolute;
+  inset: 74% 0 auto;
+  font-size: max(0.65rem, 0.065em);
+}
+
+.telemetry .health {
+  position: absolute;
+  inset: 90% 0 auto;
+  font-size: max(0.7rem, 0.07em);
+  text-shadow: var(--shadow);
+}
+
+#drive-hp.damaged {
+  color: #ffc078;
+}
+
+#nitro-percent {
+  color: #76ffed;
+}
+
+.telemetry:has(meter.active) #nitro-percent {
+  color: #ffc078;
+}
+
+#nitro {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}

@@ -1,0 +1,172 @@
+.drive-header:has(.race-hud:not([hidden])) .location {
+  display: none;
+}
+
+.race-hud,
+.course-guide {
+  display: flex;
+  font: italic 800 clamp(0.9rem, 2vmin, 1.4rem)/1 var(--display);
+}
+
+.race-hud {
+  justify-content: space-between;
+  flex: 1;
+}
+
+.race-progress {
+  display: flex;
+  gap: 1em;
+}
+
+.race-progress span {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+}
+
+.race-progress b,
+#race-time {
+  display: block;
+  font-size: 2.3em;
+  font-weight: 800;
+}
+
+.race-progress span:first-child:not([hidden]) b,
+.race-progress span:first-child[hidden] + span b {
+  font-size: 3.35em;
+}
+
+.timing {
+  text-align: right;
+  line-height: 1.12;
+}
+
+.penalty {
+  display: block;
+  color: #ffc078;
+  margin-top: 0.2em;
+  background: linear-gradient(90deg, transparent, #161a29cc 24%);
+  padding-right: 0.3em;
+  border-right: 3px solid;
+}
+
+.course-guide,
+.race-message,
+.start-race {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.course-guide,
+.race-message {
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.course-guide {
+  top: var(--hud-inset);
+  align-items: center;
+  gap: 0.5rem;
+  text-shadow: var(--shadow);
+  filter: drop-shadow(0 2px 3px #101321);
+  color: #76ffed;
+}
+
+#course-arrow {
+  display: block;
+  width: 2em;
+  aspect-ratio: 1;
+  clip-path: polygon(50% 0, 94% 91%, 50% 69%, 6% 91%);
+  background: currentColor;
+}
+
+#course-distance {
+  display: block;
+  font-size: 1.75em;
+  color: #fff3e6;
+}
+
+.race-message {
+  top: 23%;
+  color: #fff3e6;
+  font: italic 800 clamp(3rem, 12vmin, 8rem)/1 var(--display);
+  text-shadow:
+    0 0.05em 0 #161a29,
+    0 0.1em 0.22em #161a29aa;
+}
+
+.race-message::after {
+  width: 100%;
+  margin: 0;
+}
+
+.race-message.wrong-way {
+  color: #ffc078;
+  font-size: clamp(1.25rem, 4vmin, 3rem);
+}
+
+.race-message.notice {
+  top: 40%;
+  max-width: 90%;
+  white-space: normal;
+  text-align: center;
+  font-size: clamp(1rem, 3vmin, 2rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .race-message,
+  .penalty,
+  #race-results[open] h2,
+  #online-results[open] h2 {
+    animation: announce 240ms ease-out;
+  }
+}
+
+@keyframes announce {
+  from {
+    transform: scale(1.12);
+  }
+}
+
+.start-race {
+  top: 22%;
+  max-width: 90vw;
+  white-space: normal;
+  background: #161a29db;
+  border: 0;
+  border-bottom: 4px solid;
+  border-image: var(--stripes) 1;
+  border-radius: 0;
+  font: italic 800 clamp(1.1rem, 2.8vmin, 2rem)/1 var(--display);
+  transform: skewX(-7deg);
+}
+
+.start-race:disabled {
+  color: #ffc078;
+  cursor: default;
+}
+
+.start-race kbd {
+  padding: 0.08em 0.38em;
+  color: #161a29;
+  background: #ffc078;
+  font: inherit;
+}
+
+@media (max-width: 540px) {
+  .race-hud,
+  .course-guide {
+    font-size: 0.75rem;
+  }
+
+  .start-race {
+    padding: 0.5rem;
+  }
+}
+
+@media (max-height: 450px) {
+  .race-message {
+    top: 32%;
+  }
+}

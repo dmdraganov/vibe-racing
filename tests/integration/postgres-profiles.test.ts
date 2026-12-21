@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { settings } from '@game/content';
 import {
+  driftOutcome,
+  pursuitOutcome,
   stockVehicle,
   type EventOutcome,
   type GarageCommand,
@@ -9,6 +12,13 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createProfiles } from '../../apps/server/src/modules/players/profiles.ts';
+import { ProfileSession } from '../../apps/server/src/rooms/race-profiles.ts';
+import { RaceSettlements } from '../../apps/server/src/rooms/race-settlements.ts';
+import {
+  enqueueProfileWrite,
+  pendingProfileWrite,
+  retryWrite,
+} from '../../apps/server/src/rooms/profile-writes.ts';
 
 const databaseUrl = process.env.TEST_DATABASE_URL ?? '';
 
@@ -17,7 +27,9 @@ function success<T extends object>(result: T | string): T {
   return result;
 }
 
-function raceOutcome(totalSeconds: number): EventOutcome {
+function raceOutcome(
+  totalSeconds: number
+): Extract<EventOutcome, { kind: 'race' }> {
   return {
     eventId: randomUUID(),
     kind: 'race',
@@ -360,6 +372,76 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     });
   });
 
+  test('выплата из старой комнаты обновляет новую сессию и не заменяет её квитанцию', async () => {
+    await applyMigrations();
+    const { profile, token } = success(await store.login());
+    const { profileId } = profile;
+    const oldRoom = new RaceSettlements(() => {}, store);
+    const currentRoom = new RaceSettlements(() => {}, store);
+    const current = new ProfileSession(profile, token);
+    try {
+      await current.open(false);
+      currentRoom.save(1, new Map([[profileId, raceOutcome(120)]]));
+      await pendingProfileWrite(profileId);
+      const currentReceipt = currentRoom.latestFor(profileId);
+      expect(currentReceipt).toMatchObject({ status: 'saved', raceId: 1 });
+      oldRoom.save(1, new Map([[profileId, raceOutcome(100)]]));
+      await pendingProfileWrite(profileId);
+      const latest = success(await store.login(token)).profile;
+      expect(latest.credits).toBe(profile.credits + 200);
+      expect(Object.values(latest.records)).toEqual([100]);
+      expect(current.garage.profile).toEqual(latest);
+      expect(currentRoom.latestFor(profileId)).toEqual(currentReceipt);
+    } finally {
+      current.close();
+    }
+  });
+
+  test('повтор сетевого ремонта после входа и нового удара возвращает прежнюю квитанцию', async () => {
+    await applyMigrations();
+    const { profile, token } = success(await store.login());
+    const { profileId } = profile;
+    const vehicleId = settings.economy.initialVehicle;
+    const impact = {
+      kind: 'damage',
+      vehicleId,
+      damage: 20,
+      eventId: randomUUID(),
+    } as const;
+    success(await store.garage(profileId, impact));
+    const request = {
+      kind: 'repair-request',
+      eventId: randomUUID(),
+      vehicleId,
+      hp: 80,
+      allowed: true,
+    } as const;
+    const repaired = success(await store.garage(profileId, request));
+    const replay = { ...request, allowed: false, hp: 100 };
+    expect(await store.garage(profileId, replay)).toEqual(repaired);
+    const hit = success(
+      await store.garage(profileId, {
+        ...impact,
+        damage: 10,
+        eventId: randomUUID(),
+      })
+    );
+    const current = success(await store.login(token)).profile;
+    expect(await store.garage(profileId, { ...replay, hp: 90 })).toEqual({
+      profile: current,
+      receipt: repaired.receipt,
+    });
+    expect(current).toEqual(hit.profile);
+    expect(current.credits).toBe(repaired.profile.credits);
+    expect(current.garage[vehicleId]?.hp).toBe(90);
+    expect(
+      await store.garage(profileId, { ...replay, vehicleId: '370z' })
+    ).toBe('conflict');
+    expect(
+      await store.garage(profileId, { ...replay, eventId: randomUUID() })
+    ).toBe('invalid');
+  });
+
   test('ошибка записи квитанции откатывает тюнинг и списание', async () => {
     await applyMigrations();
     const guest = success(await store.login());
@@ -383,6 +465,59 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     const retry = success(await store.garage(guest.profile.profileId, command));
     expect(retry.profile.garage.mx5?.levels.tire).toBe(1);
     expect(await store.garage(guest.profile.profileId, command)).toEqual(retry);
+  });
+
+  test('очередь восстанавливает эвакуацию перед DNF после нескольких отказов БД', async () => {
+    await applyMigrations();
+    const { profile } = success(await store.login());
+    const { profileId } = profile;
+    const vehicleId = settings.economy.initialVehicle;
+    const impact = {
+      kind: 'damage',
+      vehicleId,
+      damage: 99,
+      eventId: randomUUID(),
+    } as const;
+    success(await store.garage(profileId, impact));
+    const tow = { ...impact, damage: 1, eventId: randomUUID() };
+    const outcome: EventOutcome = {
+      ...raceOutcome(100),
+      place: null,
+      delta: 0,
+      result: {
+        status: 'dnf',
+        completedLaps: 0,
+        elapsedSeconds: 1,
+        penaltySeconds: 0,
+        totalSeconds: null,
+      },
+    };
+    await database.query(
+      'ALTER TABLE afterlight_event_receipts ADD CONSTRAINT fail CHECK (false) NOT VALID'
+    );
+    const savedTow = enqueueProfileWrite(profileId, () =>
+      retryWrite(
+        () => store.garage(profileId, tow),
+        undefined,
+        async (ms) => {
+          if (ms === 10_000) {
+            await database.query(
+              'ALTER TABLE afterlight_event_receipts DROP CONSTRAINT fail'
+            );
+          }
+        }
+      )
+    );
+    const savedDnf = enqueueProfileWrite(profileId, () =>
+      store.settle(profileId, outcome)
+    );
+    const [first, second] = await Promise.all([savedTow, savedDnf]);
+    const evacuation = success(first);
+    const dnf = success(second);
+    expect(evacuation.receipt).toMatchObject({ evacuated: true, delta: -800 });
+    expect(dnf.profile).toEqual(evacuation.profile);
+    expect(dnf.profile.garage[vehicleId]?.hp).toBe(100);
+    expect(await store.garage(profileId, tow)).toEqual(evacuation);
   });
 
   test('гостевой токен выдаётся сервером, хранится только хеш, неверные токены не создают профиль', async () => {
@@ -428,19 +563,19 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
       const { profileId, credits } = guest.profile;
       expect(secondGuest.profile.profileId).not.toBe(profileId);
 
-      const shared: EventOutcome = {
-        eventId: randomUUID(),
-        kind: 'drift',
-        delta: 50,
-        score: 100,
-      };
+      const shared = driftOutcome(
+        randomUUID(),
+        500,
+        'finished',
+        settings.economy
+      );
       const [first, duplicate] = await Promise.all([
         store.settle(profileId, shared),
         other.settle(profileId, shared),
       ]);
       expect(success(first).receipt.balance).toBe(credits + 50);
       expect(duplicate).toEqual(first);
-      expect(await store.settle(profileId, { ...shared, score: 101 })).toBe(
+      expect(await store.settle(profileId, { ...shared, score: 501 })).toBe(
         'conflict'
       );
 
@@ -507,18 +642,13 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     await applyMigrations();
     const { profile, token } = success(await store.login());
     const { profileId, credits } = profile;
-    const zero: EventOutcome = {
-      eventId: randomUUID(),
-      kind: 'drift',
-      delta: 0,
-      score: 0,
-    };
-    const debit: EventOutcome = {
-      eventId: randomUUID(),
-      kind: 'pursuit',
-      delta: -50,
-      score: 0,
-    };
+    const zero = driftOutcome(
+      randomUUID(),
+      100,
+      'interrupted',
+      settings.economy
+    );
+    const debit = pursuitOutcome(randomUUID(), 1, 'caught', settings.economy);
     const unpaid = success(await store.settle(profileId, zero));
     const charged = success(await store.settle(profileId, debit));
     expect(unpaid.receipt).toMatchObject({
@@ -528,19 +658,19 @@ describe.skipIf(!databaseUrl)('Профили в PostgreSQL', () => {
     });
     expect(charged.receipt).toMatchObject({
       outcome: debit,
-      delta: -50,
-      balance: credits - 50,
+      delta: debit.delta,
+      balance: credits + debit.delta,
     });
     expect(await store.settle(profileId, zero)).toEqual({
       profile: charged.profile,
       receipt: unpaid.receipt,
     });
     expect(await store.settle(profileId, debit)).toEqual(charged);
-    expect(await store.settle(profileId, { ...zero, kind: 'pursuit' })).toBe(
-      'conflict'
-    );
+    expect(
+      await store.settle(profileId, { ...debit, eventId: zero.eventId })
+    ).toBe('conflict');
     expect(success(await store.login(token)).profile.credits).toBe(
-      credits - 50
+      credits + debit.delta
     );
   });
 

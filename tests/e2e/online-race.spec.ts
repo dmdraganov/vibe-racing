@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { joinRoom, roomControl, submitRoom, unlockNextRoom } from './room.ts';
 import { content, playableVehicles, settings } from '@game/content';
 import { chooseCar } from './garage.ts';
 import { buildRoadWorld, type DriveState } from '@game/core';
@@ -22,16 +23,23 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
-async function newGuest(host: Page) {
-  const guest = await host.context().newPage();
-  await guest.setViewportSize({ width: 640, height: 420 });
-  await guest.addInitScript(() => {
+async function limitRendering(
+  player: Page,
+  viewport = { width: 640, height: 420 }
+) {
+  await player.setViewportSize(viewport);
+  await player.addInitScript(() => {
     localStorage.setItem(
       'afterlight.preferences',
       // Keep the HUD at native size while several software renderers share a CPU.
       JSON.stringify({ quality: 'low', renderScale: 50 })
     );
   });
+}
+
+async function newGuest(host: Page) {
+  const guest = await host.context().newPage();
+  await limitRendering(guest);
   return guest;
 }
 
@@ -48,24 +56,8 @@ async function createPair(host: Page) {
     joinRoom(host, 'Мира'),
     openGuest(host),
   ]);
-  expect(await joinRoom(guest, 'Лев', code)).toBe(code);
+  await joinRoom(guest, 'Лев', code);
   return { code, guest };
-}
-
-async function joinRoom(page: Page, name: string, code?: string) {
-  await page.bringToFront();
-  await page.getByLabel('Имя игрока').fill(name);
-  if (code) await page.getByLabel('Код комнаты').fill(code);
-  await page
-    .getByRole('button', {
-      name: code ? 'Войти' : 'Создать комнату',
-      exact: true,
-    })
-    .click();
-  await expect(
-    page.getByRole('complementary', { name: 'Игровая комната' })
-  ).toBeVisible({ timeout: 30_000 });
-  return (await page.locator('#room-code').textContent())!;
 }
 
 async function delayRoomTraffic(page: Page) {
@@ -112,9 +104,7 @@ test('клиент старой версии получает отказ до в
     };
   }, settings.contentVersion - 1);
   await stale.goto('/');
-  await stale.getByLabel('Имя игрока').fill('Лев');
-  await stale.getByLabel('Код комнаты').fill(code);
-  await stale.getByRole('button', { name: 'Войти', exact: true }).click();
+  await submitRoom(stale, 'Лев', code);
   await expect(stale.locator('#online-status')).toHaveText(
     'Версии игры у клиента и сервера различаются. Обновите страницу.'
   );
@@ -146,11 +136,9 @@ test('поздний вход в середине перехода к дождю
   }
   await page.goto('/');
   const [code] = await Promise.all([joinRoom(page, 'Мира'), guest.goto('/')]);
-  for (const operation of ['hold', 'rain']) {
-    expect((await request.post(`/game/__e2e/${code}/${operation}`)).ok()).toBe(
-      true
-    );
-  }
+  const clock = roomControl(request, code);
+  await clock('hold');
+  await clock('rain');
   await joinRoom(guest, 'Лев', code);
   const read = (client: Page) =>
     client.evaluate(() => window.readRoom().environment);
@@ -161,13 +149,13 @@ test('поздний вход в середине перехода к дождю
   await expect.poll(() => read(guest)).toEqual(environment);
   // The next two rain transitions occur at 18:50 and 23:30 on this schedule.
   for (const time of ['18:50', '23:30']) {
-    expect((await request.post(`/game/__e2e/${code}/rain`)).ok()).toBe(true);
+    await clock('rain');
     for (const client of [page, guest]) {
       await expect(client.locator('#world-clock')).toHaveText(time);
     }
     expect(await read(guest)).toEqual(await read(page));
   }
-  expect((await request.post(`/game/__e2e/${code}/storm`)).ok()).toBe(true);
+  await clock('storm');
   await expect.poll(async () => (await read(guest)).storm).toBe(0.5);
   const storm = await read(guest);
   expect(storm.grip).toBeCloseTo(0.685);
@@ -222,6 +210,29 @@ test(
   }
 );
 
+test('без БД временный гараж выдаёт стартовую машину вместо купленной локально', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await chooseCar(page, '370z');
+  await joinRoom(page, 'Мира');
+  await expect(page.locator('#network-profile-status')).toContainText(
+    'без прогресса'
+  );
+  await expect(page.locator('#drive-car')).toHaveText(
+    playableVehicles.mx5.name,
+    {
+      timeout: 20_000,
+    }
+  );
+  await page.locator('#pause-drive').click();
+  await page.locator('#network-garage').click();
+  const owned = page.locator('#garage-options button:visible');
+  await expect(owned).toHaveCount(1);
+  await expect(owned).toContainText(playableVehicles.mx5.name);
+});
+
 test('двое получают одинаковые результаты двух кругов', async ({
   page,
   request,
@@ -256,16 +267,15 @@ test('двое получают одинаковые результаты дву
     )
     .toBe(true);
 
-  const testClock = (operation: string) =>
-    request.post(`/game/__e2e/${code}/${operation}`);
+  const testClock = roomControl(request, code);
   await page.bringToFront();
   const start = page.getByRole('button', { name: 'Начать заезд' });
   await expect(start).toBeVisible();
-  expect((await testClock('hold')).ok()).toBe(true);
+  await testClock('hold');
   await page.keyboard.press('e');
   await expect(page.locator('#race-message')).toHaveText('3');
   await expect(guest.locator('#race-message')).toHaveText('3');
-  expect((await testClock('start')).ok()).toBe(true);
+  await testClock('start');
   await expect(page.locator('#race-message')).toHaveText('Старт!');
   await page.keyboard.press('r');
   await expect(page.locator('#race-penalty')).toHaveText('+3.000 с');
@@ -278,7 +288,6 @@ test('двое получают одинаковые результаты дву
   // Replay only key states through the room input path. Physics, progress and
   // final standings are produced by the actual server at its fixed timestep.
   const replay = await testClock('replay');
-  expect(replay.ok()).toBe(true);
   const replayState = await replay.json();
   expect(replayState, JSON.stringify(replayState)).toMatchObject({
     phase: 'results',
@@ -306,14 +315,14 @@ test('двое получают одинаковые результаты дву
   await expect(start).toBeVisible();
   await start.click();
   await expect(guest.locator('#race-message')).toHaveText('3');
-  expect((await testClock('start')).ok()).toBe(true);
+  await testClock('start');
   await expect(page.locator('#course-guide')).toBeVisible();
   await page.keyboard.press('r');
   await expect(page.locator('#race-penalty')).toHaveText('+3.000 с');
   await Promise.all(
     [page, guest].map((driver) => driver.locator('#pause-drive').click())
   );
-  expect((await testClock('replay-timeout')).ok()).toBe(true);
+  await testClock('replay-timeout');
   for (const dialog of dialogs) await expect(dialog).toBeVisible();
   await expect(rows[0]!.first()).toContainText('Мира');
   await expect(rows[0]!.first()).toContainText('+00:03.000');
@@ -344,8 +353,9 @@ test('частичный старт, поздний вход, лимит ком�
   await spectator.bringToFront();
   // The roster is populated before the first draw. Projected names require
   // the camera and the remote cars, so wait for them before timing movement.
-  await expect(spectator.locator('#online-nametags span:visible').first())
-    .toBeVisible({ timeout: 20_000 });
+  await expect(
+    spectator.locator('#online-nametags span:visible').first()
+  ).toBeVisible({ timeout: 20_000 });
   const world = buildRoadWorld(
     content.worlds['afterlight-bay'],
     content.circuits['bay-circuit']
@@ -371,9 +381,7 @@ test('частичный старт, поздний вход, лимит ком�
   await expect(late.locator('#race-hud')).toBeHidden();
 
   await fifth.bringToFront();
-  await fifth.getByLabel('Имя игрока').fill('Пятый');
-  await fifth.getByLabel('Код комнаты').fill(code);
-  await fifth.getByRole('button', { name: 'Войти', exact: true }).click();
+  await submitRoom(fifth, 'Пятый', code);
   await expect(fifth.locator('#online-status')).toHaveText(
     'Комната заполнена.'
   );
@@ -472,16 +480,14 @@ test('четыре разных машины проходят два круга 
       await chooseCar(client, ids[i]!);
     })
   );
+  await unlockNextRoom(page);
   const code = await joinRoom(page, 'Игрок 1');
   await Promise.all(
     players
       .slice(1)
       .map((client, i) => joinRoom(client, `Игрок ${i + 2}`, code))
   );
-  const clock = async (action: string) => {
-    const response = await request.post(`/game/__e2e/${code}/${action}`);
-    expect(response.ok(), await response.text()).toBe(true);
-  };
+  const clock = roomControl(request, code);
   await clock('hold');
   await page.locator('#start-race').click();
   await Promise.all(
@@ -529,6 +535,8 @@ test('задержка сети, повторные входы и три зае�
       results: page.getByRole('dialog', { name: 'Результаты заезда' }),
     };
   }
+  // Keep the adjacent grid slot inside the host camera's horizontal FOV.
+  await limitRendering(page, { width: 900, height: 560 });
   const ada = await preparePlayer(page, 'Ада');
   await page.goto('/');
   async function prepareGuest(name: string) {
@@ -544,13 +552,11 @@ test('задержка сети, повторные входы и три зае�
   ]);
   for (const guest of [boris, vera, gleb])
     await joinRoom(guest.page, guest.name, code);
-  await expect(gleb.page.locator('#online-nametags span:visible').first())
-    .toBeVisible({ timeout: 20_000 });
+  await expect(
+    gleb.page.locator('#online-nametags span:visible').first()
+  ).toBeVisible({ timeout: 20_000 });
 
-  const clock = async (operation: string) => {
-    const response = await request.post(`/game/__e2e/${code}/${operation}`);
-    expect(response.ok(), await response.text()).toBe(true);
-  };
+  const clock = roomControl(request, code);
 
   async function rejoin(driver: typeof ada, host: typeof ada, count: number) {
     await driver.drop(code);
@@ -560,7 +566,7 @@ test('задержка сети, повторные входы и три зае�
     await expect(host.roster.getByRole('listitem')).toHaveCount(count - 1);
     await expect(host.roster).toContainText(`${host.name} (хост, вы)`);
     await expect(host.roster).not.toContainText(driver.name);
-    expect(await joinRoom(driver.page, driver.name, code)).toBe(code);
+    await joinRoom(driver.page, driver.name, code);
     await expect(host.roster.getByRole('listitem')).toHaveCount(count);
     await expect(driver.roster).toContainText(`${host.name} (хост)`);
     await expect(driver.hud).toBeHidden();
@@ -568,6 +574,7 @@ test('задержка сети, повторные входы и три зае�
   }
 
   // Exercise actual keyboard input and the remote car before accelerating server time.
+  await ada.page.bringToFront();
   const tag = ada.page.locator('#online-nametags').getByText(boris.name);
   await expect(tag).toBeVisible();
   const initialTop = await tag.evaluate((node) => node.style.top);
@@ -647,6 +654,8 @@ test('задержка сети, повторные входы и три зае�
         await expect(host.page.locator('#online-room')).toBeVisible();
         await host.page.getByRole('button', { name: 'Меню' }).click();
         await host.page.getByRole('button', { name: 'Главное меню' }).click();
+        await expect(host.page.locator('#main-menu')).toBeVisible();
+        await host.page.close();
       }
       await Promise.all(
         finishers.map((driver) =>
@@ -658,4 +667,21 @@ test('задержка сети, повторные входы и три зае�
       await expect(nextHost.start).toBeVisible();
     });
   }
+});
+
+test('ошибка загрузки сетевого модуля возвращает управление меню', async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname === '/src/network/race.ts',
+    (route) => route.abort()
+  );
+  await page.goto('/');
+  await submitRoom(page, 'Мира');
+  await expect(page.locator('#online-status')).toContainText(
+    'Не удалось загрузить сетевой модуль'
+  );
+  await expect(page.locator('#main-menu')).toBeVisible();
+  await expect(page.locator('#create-room')).toBeEnabled();
+  await expect(page.locator('#join-room')).toBeEnabled();
 });

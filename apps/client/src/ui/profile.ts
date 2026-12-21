@@ -1,4 +1,4 @@
-import { defaultVehicleId, settings } from '@game/content';
+import { defaultRace, defaultVehicleId } from '@game/content';
 import {
   recordKey,
   setupKey,
@@ -8,6 +8,7 @@ import {
 import type { ProfileMessage } from '@game/protocol';
 import { loadLocalProfile } from '../profiles/local.ts';
 import { formatTime } from './hud/race-hud.ts';
+import { byId as element, writeText } from './dom.ts';
 
 type ProfileView =
   | {
@@ -50,16 +51,6 @@ let localProfile: PlayerProfile | null | undefined;
 let localVehicleId: string = defaultVehicleId;
 let localLoadVersion = 0;
 
-function element(id: string): HTMLElement {
-  const found = document.getElementById(id);
-  if (!found) throw new Error(`Missing profile element: #${id}`);
-  return found;
-}
-
-function writeText(target: HTMLElement, value: string): void {
-  if (target.textContent !== value) target.textContent = value;
-}
-
 function renderProfile(
   id: 'local-profile' | 'network-profile',
   view: ProfileView
@@ -69,7 +60,7 @@ function renderProfile(
   const ready = view.status === 'ready';
   const record = ready
     ? view.profile.records[
-        recordKey(view.vehicleId, settings.economy.routeId, view.setup)
+        recordKey(view.vehicleId, defaultRace.id, view.setup)
       ]
     : undefined;
 

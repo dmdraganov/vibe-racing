@@ -1,0 +1,235 @@
+#preferences {
+  background: #10101a66;
+}
+
+body:has(#preferences[open])
+  .main-menu
+  :is(.menu-top, .menu-garage, .mode-deck, .menu-footer) {
+  visibility: hidden;
+}
+
+#preferences form {
+  height: 100%;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  column-gap: 6vw;
+}
+
+#preferences h2,
+#preferences footer {
+  grid-column: 1/-1;
+}
+
+#preferences footer {
+  max-width: 33rem;
+}
+
+.settings-tabs,
+.settings-body {
+  grid-column: 1;
+}
+
+.settings-tabs button {
+  font-size: clamp(1rem, 2vw, 1.6rem);
+  margin: 0;
+}
+
+.settings-tabs,
+#preferences footer,
+.scale-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.settings-body {
+  overflow: auto;
+  margin: 0 -0.3rem;
+  padding: 0.3rem;
+  scrollbar-color: var(--paper) transparent;
+}
+
+.setting-info h3 {
+  font-size: 1.65rem;
+  margin: 0;
+}
+
+#preferences .setting-info p {
+  font-size: 1.15rem;
+  color: var(--paper);
+  max-width: 32ch;
+}
+
+.display-row {
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.graphics-options {
+  margin-top: 0.75rem;
+}
+
+.graphics-options,
+.display-row {
+  display: grid;
+  gap: 0.2rem;
+  grid-template-columns: 1fr;
+}
+
+.graphics-options label,
+.display-row label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.graphics-options label {
+  gap: 0.4rem;
+}
+
+.display-row input {
+  order: 1;
+}
+
+.scale-row input {
+  min-width: 3rem;
+  flex: 1;
+}
+
+.scale-row output {
+  min-width: 3em;
+  text-align: right;
+  color: #76ffed;
+}
+
+#preferences select {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  padding: 0.45rem;
+  cursor: pointer;
+}
+
+.graphics-options select {
+  width: 7.4rem;
+}
+
+#preferences option {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+#preferences p {
+  margin: 0.45rem 0 0.8rem;
+  color: #c3c4d2;
+  font-size: 0.85rem;
+}
+
+#preferences p:empty {
+  display: none;
+}
+
+#preferences fieldset {
+  border: none;
+  padding: 0;
+  margin: 0 0 1.25rem;
+  min-width: 0;
+}
+
+#preferences legend {
+  padding: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+  color: #ffc078;
+  margin-bottom: 0.7rem;
+}
+
+#preferences input {
+  accent-color: #76ffed;
+  cursor: pointer;
+  margin: 0;
+}
+
+.quality {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+}
+
+.quality label {
+  position: relative;
+  cursor: pointer;
+  background: #161a29;
+  border: 1px solid #8794ab66;
+  padding-block: 0.65rem;
+  text-align: center;
+  font-size: clamp(0.8rem, 3vw, 1rem);
+}
+
+.quality input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.quality label:has(:checked) {
+  border-color: #76ffed;
+}
+
+.quality label:focus-within {
+  outline: 2px solid #fff3e6;
+  outline-offset: 2px;
+}
+
+.volumes {
+  display: grid;
+  grid-template-columns: auto 1fr 3em;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.volumes input {
+  width: 100%;
+  min-width: 0;
+}
+
+.volumes output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mute {
+  display: flex;
+  gap: 0.55rem;
+  margin-top: 1rem;
+  cursor: pointer;
+}
+
+.graphics-options label,
+.scale-row,
+.display-row label,
+.mute,
+.volumes {
+  padding: 0.72em 1em;
+  background: #292935eb;
+  font: italic 800 clamp(0.94rem, 1.35vw, 1.3rem) var(--display);
+  text-transform: uppercase;
+}
+
+.graphics-options label:is(:hover, :focus-within),
+.display-row label:is(:hover, :focus-within),
+.scale-row:is(:hover, :focus-within),
+.mute:is(:hover, :focus-within),
+.quality label:has(:checked) {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.scale-row:is(:hover, :focus-within) output {
+  color: inherit;
+}

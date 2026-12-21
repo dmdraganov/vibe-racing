@@ -2,6 +2,7 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { content } from '@game/content';
 import { buildRoadWorld } from '@game/core';
+import { submitRoom } from './room.ts';
 import { saveMetrics } from './report.ts';
 import type { RoomObservation } from '../../apps/client/src/scenes/drive-observer.ts';
 
@@ -161,14 +162,7 @@ async function prepare(page: Page, name: string) {
     message: page.locator('#race-message'),
     start: page.getByRole('button', { name: 'Начать заезд' }),
     async enter(code?: string) {
-      await page.getByLabel('Имя игрока').fill(name);
-      if (code) await page.getByLabel('Код комнаты').fill(code);
-      await page
-        .getByRole('button', {
-          name: code ? 'Войти' : 'Создать комнату',
-          exact: true,
-        })
-        .click();
+      await submitRoom(page, name, code);
       await expect(roster).toBeVisible({ timeout: 15_000 });
       return (await page.locator('#room-code').textContent())!;
     },

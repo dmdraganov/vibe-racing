@@ -17,6 +17,7 @@ import {
   type DriverState,
   type DrivingInput,
 } from '../vehicles/driver.ts';
+import { clampVehicleHp, fullVehicleHp } from '../vehicles/health.ts';
 
 export interface DriveState {
   x: number;
@@ -62,7 +63,7 @@ export async function createFreeDrive(
   vehicle: VehicleHandling,
   nitro: NitroConfig,
   surfaceGrip: number,
-  initialHp = 100
+  initialHp = fullVehicleHp
 ) {
   const world = await createWorld(physics);
   const driver = createDriver(vehicle, nitro, surfaceGrip);
@@ -71,13 +72,13 @@ export async function createFreeDrive(
   let yaw = area.spawn.rotation;
   let nitroActive = false;
   let impactSpeed = 0;
-  let hp = 100;
+  let hp = fullVehicleHp;
   const barrierIds = new Map<number, number>();
   const cooldowns = new Map<number, number>();
   const cooldownTicks = Math.ceil(0.5 * physics.tickRate);
 
   function setHp(value: number) {
-    hp = Math.max(0, Math.min(100, Math.round(value)));
+    hp = clampVehicleHp(value);
     if (hp === 0) nitroActive = false;
   }
   setHp(initialHp);

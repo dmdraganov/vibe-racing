@@ -13,6 +13,31 @@ export interface RaceGate extends RoadPose {
   respawn: RoadPose;
 }
 
+export function raceLayout(
+  route: ReturnType<typeof createRoadRoute>,
+  approach: ReturnType<typeof createRoadRoute>,
+  grid: CircuitConfig['grid'],
+  width: number,
+  distances: readonly number[]
+) {
+  const startDistance = approach === route ? 0 : approach.length;
+  const spawnPoints = grid.map(({ behindLine, lateral }) =>
+    approach.at(startDistance - behindLine, lateral)
+  );
+  const gates = distances.map((distance, index): RaceGate => ({
+    ...route.at(distance),
+    number: index + 1,
+    width,
+    respawn: route.at(distance + 5),
+  }));
+  return {
+    start: route.at(0),
+    spawn: approach.at(startDistance - 9),
+    spawnPoints,
+    gates,
+  };
+}
+
 export function roundCorners(
   corners: readonly { x: number; z: number; radius: number; height?: number }[]
 ): Position[] {
@@ -69,25 +94,23 @@ export function buildCircuit(config: CircuitConfig) {
       roadBarrier(point, edge[(index + 1) % edge.length]!)
     );
   });
-  const spawnPoints = config.grid.map(({ behindLine, lateral }) =>
-    route.at(-behindLine, lateral)
+  const { spawn, ...layout } = raceLayout(
+    route,
+    route,
+    config.grid,
+    roadWidth,
+    [...config.checkpoints, 0]
   );
-  const gates = [...config.checkpoints, 0].map((distance, index): RaceGate => ({
-    ...route.at(distance),
-    number: index + 1,
-    width: roadWidth,
-    respawn: route.at(distance + 5),
-  }));
   const area: DrivingAreaConfig = {
     id,
     name,
     surface,
-    spawn: route.at(-9),
+    spawn,
     road,
     roadWidth,
     barriers,
   };
-  return { area, route, spawnPoints, gates, laps };
+  return { area, route, ...layout, laps };
 }
 
 export type Circuit = ReturnType<typeof buildCircuit>;

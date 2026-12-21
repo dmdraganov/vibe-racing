@@ -1,4 +1,4 @@
-import type { EconomySettings } from '@game/content';
+import type { EconomySettings, RaceEventConfig } from '@game/content';
 import { stockVehicle, type VehicleState } from './garage.ts';
 import type { RaceResult } from './race/circuit-race.ts';
 
@@ -23,14 +23,77 @@ interface RaceOutcome {
   delta: number;
 }
 
-export type EventOutcome =
-  | RaceOutcome
-  | {
-      kind: 'drift' | 'pursuit';
-      eventId: string;
-      score: number;
-      delta: number;
-    };
+interface DriftOutcome {
+  kind: 'drift';
+  eventId: string;
+  status: 'finished' | 'interrupted';
+  score: number;
+  delta: number;
+}
+
+interface PursuitOutcome {
+  kind: 'pursuit';
+  eventId: string;
+  status: 'escaped' | 'caught' | 'interrupted';
+  peakLevel: number;
+  delta: number;
+}
+
+export type EventOutcome = RaceOutcome | DriftOutcome | PursuitOutcome;
+
+function driftReward(
+  score: number,
+  status: DriftOutcome['status'],
+  rules: EconomySettings
+) {
+  if (!Number.isFinite(score) || score < 0) return;
+  if (status === 'interrupted') return 0;
+  if (status === 'finished')
+    return Math.min(
+      rules.drift.maxCredits,
+      Math.floor(score / rules.drift.pointsPerCredit)
+    );
+}
+
+export function driftOutcome(
+  eventId: string,
+  score: number,
+  status: DriftOutcome['status'],
+  rules: EconomySettings
+): DriftOutcome {
+  const delta = driftReward(score, status, rules);
+  if (delta === undefined) throw new RangeError('Invalid drift result');
+  return { kind: 'drift', eventId, score, status, delta };
+}
+
+function pursuitReward(
+  peakLevel: number,
+  status: PursuitOutcome['status'],
+  rules: EconomySettings
+) {
+  const reward = rules.pursuit.rewards[peakLevel - 1];
+  if (reward === undefined) return;
+  switch (status) {
+    case 'escaped':
+      return reward;
+    // The transaction caps the fine at the available balance.
+    case 'caught':
+      return -rules.pursuit.fine;
+    case 'interrupted':
+      return 0;
+  }
+}
+
+export function pursuitOutcome(
+  eventId: string,
+  peakLevel: number,
+  status: PursuitOutcome['status'],
+  rules: EconomySettings
+): PursuitOutcome {
+  const delta = pursuitReward(peakLevel, status, rules);
+  if (delta === undefined) throw new RangeError('Invalid pursuit result');
+  return { kind: 'pursuit', eventId, peakLevel, status, delta };
+}
 
 export interface EventReceipt {
   outcome: EventOutcome;
@@ -65,14 +128,20 @@ export function recordKey(vehicleId: string, routeId: string, setup = 'stock') {
   return `${routeId}:${vehicleId}:${setup}`;
 }
 
+export interface RaceAttempt {
+  eventId: string;
+  vehicleId: string;
+  setup: string;
+  nightAtStart: boolean;
+  event: Pick<RaceEventConfig, 'id' | 'mode'>;
+}
+
 export function raceOutcome(
-  eventId: string,
-  vehicleId: string,
+  { eventId, vehicleId, setup, nightAtStart, event }: RaceAttempt,
   result: RaceResult,
-  nightAtStart: boolean,
-  place: number | null,
-  rules: EconomySettings,
-  setup = 'stock'
+  competition:
+    { format: 'time-trial' } | { format: 'competition'; place: number | null },
+  rules: Pick<EconomySettings, 'nightMultiplier'>
 ): RaceOutcome {
   const {
     status,
@@ -81,18 +150,24 @@ export function raceOutcome(
     penaltySeconds,
     totalSeconds,
   } = result;
+  const place = competition.format === 'competition' ? competition.place : null;
+  if (
+    competition.format === 'competition' &&
+    (status === 'finished') !== (place !== null)
+  )
+    throw new RangeError('Inconsistent race place');
   const base =
     status === 'dnf'
       ? 0
       : place === null
-        ? rules.timeTrial
-        : rules.prizes[place - 1];
+        ? event.mode.timeTrial
+        : event.mode.prizes[place - 1];
   if (base === undefined) throw new RangeError('Missing prize for race place');
   const delta = Math.floor(base * (nightAtStart ? rules.nightMultiplier : 1));
   return {
     kind: 'race',
     eventId,
-    routeId: rules.routeId,
+    routeId: event.id,
     vehicleId,
     setup,
     nightAtStart,
@@ -114,8 +189,15 @@ export function raceOutcome(
 function sameOutcome(a: EventOutcome, b: EventOutcome) {
   if (a.eventId !== b.eventId || a.kind !== b.kind || a.delta !== b.delta)
     return false;
-  if (a.kind !== 'race' || b.kind !== 'race')
-    return a.kind !== 'race' && b.kind !== 'race' && a.score === b.score;
+  if (a.kind === 'drift')
+    return b.kind === 'drift' && a.score === b.score && a.status === b.status;
+  if (a.kind === 'pursuit')
+    return (
+      b.kind === 'pursuit' &&
+      a.peakLevel === b.peakLevel &&
+      a.status === b.status
+    );
+  if (b.kind !== 'race') return false;
   return (
     a.vehicleId === b.vehicleId &&
     a.routeId === b.routeId &&
@@ -135,13 +217,25 @@ function sameOutcome(a: EventOutcome, b: EventOutcome) {
 export function settleEvent(
   profile: PlayerProfile,
   outcome: EventOutcome,
-  previous: EventReceipt | undefined
+  previous: EventReceipt | undefined,
+  rules: EconomySettings
 ): Settlement | 'conflict' {
   if (previous) {
     return sameOutcome(previous.outcome, outcome)
       ? { profile, receipt: previous }
       : 'conflict';
   }
+  if (!outcome.eventId) return 'conflict';
+  if (
+    outcome.kind === 'drift' &&
+    driftReward(outcome.score, outcome.status, rules) !== outcome.delta
+  )
+    return 'conflict';
+  if (
+    outcome.kind === 'pursuit' &&
+    pursuitReward(outcome.peakLevel, outcome.status, rules) !== outcome.delta
+  )
+    return 'conflict';
   const delta = Math.max(-profile.credits, outcome.delta);
   const balance = profile.credits + delta;
   if (!Number.isSafeInteger(outcome.delta) || !Number.isSafeInteger(balance))

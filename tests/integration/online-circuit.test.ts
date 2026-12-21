@@ -200,7 +200,10 @@ test('после финиша включается ожидание, по ист
     }
   }
   expect(race.phase).toBe('racing');
-  expect(race.remainingSeconds).toBe(settings.race.finishWaitSeconds);
+  expect(race.remainingSeconds).toBeCloseTo(
+    settings.race.finishWaitSeconds - 0.5 / tickRate,
+    10
+  );
   race.withdraw('a');
   for (let tick = 1; tick < settings.race.finishWaitSeconds * tickRate; tick++)
     race.step(idle);
@@ -222,4 +225,86 @@ test('общий лимит завершает гонку, даже если н�
       ({ status, place }) => status === 'dnf' && place === null
     )
   ).toBe(true);
+});
+
+function beforeFinish(count: number) {
+  const race = setup(count);
+  for (let lap = 0; lap < circuit.laps; lap++) {
+    for (const gate of circuit.gates) {
+      if (lap === circuit.laps - 1 && gate === circuit.gates.at(-1)) break;
+      race.step(() => cross(gate));
+    }
+  }
+  return race;
+}
+
+test('при равном итоге со штрафом порядок финиша важнее решётки до и после публикации мест', () => {
+  const race = beforeFinish(3);
+  const finish = circuit.gates.at(-1)!;
+  race.reset('b');
+  race.step((id) => (id === 'b' ? cross(finish) : idle()));
+  for (let i = 1; i < settings.race.resetPenaltySeconds * tickRate; i++)
+    race.step(idle);
+  race.step((id) => (id === 'a' ? cross(finish) : idle()));
+  expect([...race.positions()]).toEqual([
+    ['b', 1],
+    ['a', 2],
+    ['c', 3],
+  ]);
+  race.withdraw('c');
+  expect(race.results[0]!.totalSeconds).toBe(race.results[1]!.totalSeconds);
+  expect(race.results.map(({ id, place }) => [id, place])).toEqual([
+    ['b', 1],
+    ['a', 2],
+    ['c', null],
+  ]);
+  expect([...race.positions()]).toEqual([
+    ['b', 1],
+    ['a', 2],
+  ]);
+});
+
+test('ожидание начинается с раннего пересечения в шаге, включает границу и исключает остаток шага', () => {
+  const race = beforeFinish(4);
+  const finish = circuit.gates.at(-1)!;
+  const deadline =
+    race.elapsedSeconds + 0.25 / tickRate + settings.race.finishWaitSeconds;
+  race.reset('b');
+  race.step((id) => {
+    if (id === 'a') return cross(finish, 3, 1);
+    if (id === 'b') return cross(finish, 1, 3);
+    return idle();
+  });
+  for (let i = 1; i < settings.race.finishWaitSeconds * tickRate; i++)
+    race.step(idle);
+  expect(race.remainingSeconds).toBeCloseTo(0.25 / tickRate, 10);
+  race.step((id) => (id === 'c' ? cross(finish, 1, 3) : cross(finish, 3, 1)));
+  expect(race.phase).toBe('results');
+  expect(race.elapsedSeconds).toBeCloseTo(deadline, 10);
+  expect(race.remainingSeconds).toBe(0);
+  expect(race.results[2]).toMatchObject({ id: 'c', status: 'finished' });
+  expect(race.results[3]).toMatchObject({
+    id: 'd',
+    status: 'dnf',
+    completedLaps: circuit.laps - 1,
+    place: null,
+  });
+  expect(race.results[3]!.elapsedSeconds).toBeCloseTo(deadline, 10);
+  race.clearResults();
+  expect(race.elapsedSeconds).toBe(0);
+});
+
+test('нулевое ожидание в том же шаге отсчитывается от лидера, а не от порядка решётки', () => {
+  const race = createOnlineCircuit(
+    { ...circuit, gates: [circuit.gates.at(-1)!], laps: 1 },
+    { ...settings.race, countdownSeconds: 0, finishWaitSeconds: 0 },
+    tickRate
+  );
+  expect(race.start(entrants.slice(0, 2))?.size).toBe(2);
+  const finish = circuit.gates.at(-1)!;
+  race.step((id) => (id === 'a' ? cross(finish, 3, 1) : cross(finish, 1, 3)));
+  expect(race.results.map(({ id, place }) => [id, place])).toEqual([
+    ['b', 1],
+    ['a', null],
+  ]);
 });

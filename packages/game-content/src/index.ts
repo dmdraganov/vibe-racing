@@ -1,5 +1,6 @@
 export {
   content,
+  defaultRace,
   defaultVehicleId,
   isVehicleId,
   playableVehicles,
@@ -7,13 +8,18 @@ export {
 } from './catalog.ts';
 export {
   settings,
+  upgradeOrder,
   type EconomySettings,
   type EnvironmentSettings,
   type Levels,
   type PhysicsSettings,
   type Upgrade,
 } from './settings.ts';
-export type { RaceModeConfig } from './types/mode.ts';
+export type {
+  RaceModeConfig,
+  RaceEventConfig,
+  DirectedSection,
+} from './types/mode.ts';
 export type { SurfaceConfig } from './types/surface.ts';
 export type {
   CircuitConfig,

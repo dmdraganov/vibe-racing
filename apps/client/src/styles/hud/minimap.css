@@ -1,0 +1,32 @@
+.radar {
+  position: relative;
+  width: calc(var(--gauge) * 0.86);
+  text-align: center;
+}
+
+#minimap {
+  display: block;
+  width: 100%;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #fff3e6cf,
+    0 0 0 5px #161a2966,
+    0 4px 16px #10132166;
+}
+
+.radar::before {
+  content: 'N';
+  position: absolute;
+  top: -0.5em;
+  left: 50%;
+  translate: -50%;
+  font: 800 0.75rem/1 system-ui;
+  color: #ffc078;
+}
+
+#drive-location {
+  margin: 0.5em 0 0;
+  font: italic 800 clamp(0.75rem, 1.8vmin, 1.2rem)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

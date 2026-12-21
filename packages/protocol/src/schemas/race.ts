@@ -1,5 +1,8 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 
+export type RacePhase = 'free-drive' | 'countdown' | 'racing' | 'results';
+export type RacePlayerStatus = RacePhase | 'waiting';
+
 export const CarState = schema(
   {
     x: t.float32().default(0),
@@ -30,7 +33,7 @@ export const RacePlayerState = schema(
     revision: t.uint32().default(0),
     appliedSeq: t.uint32().default(0),
     appliedSteps: t.uint8().default(0),
-    status: t.string().default('free-drive'),
+    status: t.string<RacePlayerStatus>().default('free-drive'),
     grid: t.int8().default(-1),
     lap: t.uint8().default(0),
     passedGates: t.uint8().default(0),
@@ -68,7 +71,7 @@ const WeatherState = schema(
 export const RaceRoomState = schema(
   {
     hostId: t.string().default(''),
-    phase: t.string().default('free-drive'),
+    phase: t.string<RacePhase>().default('free-drive'),
     tick: t.uint32().default(0),
     weather: t.ref(WeatherState).default(() => new WeatherState()),
     raceId: t.uint32().default(0),

@@ -1,10 +1,10 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
-import type { Graphics } from '../../ui/graphics.ts';
+import type { Graphics } from '../../settings/graphics.ts';
 import { BayLighting } from './bay-reflections.ts';
+import { carThresholds } from './vehicle-lods.ts';
 
 const scale = { low: 0.6, medium: 1, high: 1.5 };
 const trimRange = { low: 45, medium: 85, high: 150 };
-const carThresholds = [16, 42, 95];
 
 export class SceneDetail {
   readonly lighting = new BayLighting();
@@ -39,7 +39,7 @@ export class SceneDetail {
     for (const [level, limit] of carThresholds.entries()) {
       if (range < limit * (current <= level ? 1.08 : 0.92)) return level;
     }
-    return 3;
+    return carThresholds.length;
   }
 
   update({ environment, cars }: Graphics) {

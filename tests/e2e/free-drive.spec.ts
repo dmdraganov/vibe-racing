@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
-import { playableVehicles, settings } from '@game/content';
+import { expect } from '@playwright/test';
+import { test } from './solo.ts';
+import { defaultRace, playableVehicles, settings } from '@game/content';
 import { createProfile, recordKey } from '@game/core';
 import { chooseCar, seedGarage } from './garage.ts';
 import { collectRenderingErrors } from './rendering-errors.ts';
@@ -13,10 +14,6 @@ test('предпросмотр остаётся доступен при ошиб
 }) => {
   const failed: string[] = [];
   const errors = collectRenderingErrors(page);
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.route('**/assets/textures/*.env', (route) => {
     failed.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 404 });
@@ -43,10 +40,6 @@ test('предпросмотр остаётся доступен при ошиб
 test('гараж загружает ближайший доступный LOD и повторно использует его', async ({
   page,
 }) => {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   const requests: string[] = [];
   await page.route('**/assets/vehicles/370z/*.glb', (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -75,10 +68,6 @@ test('гараж загружает ближайший доступный LOD и
 
 test('выбор машины, отмена и повторный вход без сервера', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.goto('/');
   await expect(page.locator('#selected-car')).toHaveText(
     playableVehicles.mx5.name
@@ -140,17 +129,13 @@ test('выбор машины, отмена и повторный вход бе�
 test('тюнинг сохраняет уровень, баланс и отдельный рекорд', async ({
   page,
 }) => {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.goto('/');
   await expect(page.locator('#local-profile')).toHaveAttribute(
     'data-status',
     'ready'
   );
   const profile = createProfile('solo', settings.economy);
-  profile.records[recordKey('mx5', settings.economy.routeId)] = 90;
+  profile.records[recordKey('mx5', defaultRace.id)] = 90;
   await seedGarage(page, profile);
   await page.reload();
   await expect(page.locator('#local-profile-record')).toContainText('1:30');
@@ -185,10 +170,6 @@ test('настройки сохраняются, каналы звука и ма
 }) => {
   test.setTimeout(60_000);
   const errors = collectRenderingErrors(page);
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   // Sample the real final mix, including the browser's audio clock and gain ramps.
   await page.addInitScript(() => {
     const connect = GainNode.prototype.connect;
@@ -268,10 +249,6 @@ test('настройки сохраняются, каналы звука и ма
 test('старый профиль получает 100%, ручная графика и масштаб сохраняются независимо', async ({
   page,
 }) => {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.goto('/');
   await page.evaluate(() =>
     localStorage.setItem(
@@ -319,10 +296,6 @@ test(
   { tag: '@smoke' },
   async ({ page }) => {
     test.setTimeout(60_000);
-    await page.route(
-      (url) => url.pathname.startsWith('/game/'),
-      (route) => route.abort()
-    );
     await page.goto('/');
     await expect(page.getByRole('status')).toContainText('Лобби недоступно');
     await page.getByRole('button', { name: 'Свободная езда' }).click();

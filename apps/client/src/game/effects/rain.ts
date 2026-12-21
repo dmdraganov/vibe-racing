@@ -2,7 +2,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import type { Graphics } from '../../ui/graphics.ts';
+import type { Graphics } from '../../settings/graphics.ts';
 
 const density = { off: 0, low: 0.22, medium: 0.55, high: 1 };
 

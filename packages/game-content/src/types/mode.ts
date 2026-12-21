@@ -1,10 +1,26 @@
+import type { CircuitConfig, RoadWorldConfig } from './track.ts';
+
 export interface RaceModeConfig {
-  id: string;
-  type: 'circuit' | 'sprint';
+  id: 'circuit' | 'sprint';
   name: string;
-  laps: number;
-  maxPlayers: number;
-  countdown: number;
-  collisions: boolean;
-  respawn: boolean;
+  timeTrial: number;
+  prizes: readonly number[];
 }
+
+export interface DirectedSection {
+  section: string;
+  reverse: boolean;
+}
+
+// The event ID is also the persistent route ID in personal records.
+export type RaceEventConfig = {
+  id: string;
+  world: RoadWorldConfig;
+  track: CircuitConfig;
+} & (
+  | { mode: RaceModeConfig & { id: 'circuit' } }
+  | {
+      mode: RaceModeConfig & { id: 'sprint' };
+      sections: readonly DirectedSection[];
+    }
+);

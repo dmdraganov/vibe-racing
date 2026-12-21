@@ -1,7 +1,9 @@
-import type { EventOutcome, GarageCommand, PlayerProfile } from '@game/core';
+import type { EventOutcome, PlayerProfile } from '@game/core';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { insertProfile, readProfile } from './repositories/profiles.ts';
 import { garage, settle } from './repositories/settlements.ts';
+import { reportFailure } from '../diagnostics.ts';
+import type { GarageWrite } from '../modules/players/garage-command.ts';
 
 export function createPostgresProfiles(connectionString: string) {
   const db = drizzle({
@@ -13,8 +15,10 @@ export function createPostgresProfiles(connectionString: string) {
     },
   });
   // Connection failures also emit error events outside the rejected query.
-  db.$client.on('error', () => {});
-  db.$client.on('connect', (client) => client.on('error', () => {}));
+  db.$client.on('error', () => reportFailure('database-pool'));
+  db.$client.on('connect', (client) =>
+    client.on('error', () => reportFailure('database-connection'))
+  );
   let closing: Promise<void> | undefined;
 
   return {
@@ -27,7 +31,7 @@ export function createPostgresProfiles(connectionString: string) {
     settle(profileId: string, outcome: EventOutcome) {
       return db.transaction((tx) => settle(tx, profileId, outcome));
     },
-    garage(profileId: string, command: GarageCommand) {
+    garage(profileId: string, command: GarageWrite) {
       return db.transaction((tx) => garage(tx, profileId, command));
     },
     close(): Promise<void> {

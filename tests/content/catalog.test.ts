@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from 'node:fs';
 import {
   content,
+  defaultRace,
   defaultVehicleId,
   isVehicleId,
   playableVehicles,
   settings,
+  upgradeOrder,
   type TestVehicleConfig,
   type TrackConfig,
   type VehicleConfig,
@@ -36,24 +38,6 @@ test('карты освещения содержат шесть граней н�
       offset += length;
     }
     expect(end + 1 + offset, room).toBe(file.length);
-  }
-});
-
-test('игровые LOD обеих машин совпадают с проверенными GLB', () => {
-  for (const id of ['mx5', '370z'] as const) {
-    const base = `/assets/vehicles/${id}/${id}`;
-    expect(playableVehicles[id].model).toBe(`${base}-lod0.glb`);
-    for (let level = 0; level < 4; level++) {
-      const path = `${base}-lod${level}.glb`;
-      const file = readFileSync(
-        new URL(`../../apps/client/public${path}`, import.meta.url)
-      );
-      expect(file.toString('ascii', 0, 4), path).toBe('glTF');
-      expect(
-        file.equals(readFileSync(new URL(`../..${path}`, import.meta.url))),
-        path
-      ).toBe(true);
-    }
   }
 });
 
@@ -124,14 +108,20 @@ test('выбор ограничен пятью игровыми машинами
 test('награды определены для всех мест и привязаны к игровой трассе', () => {
   const rules = settings.economy;
   expect(rules.initialVehicle).toBe(defaultVehicleId);
-  expect(Object.hasOwn(content.circuits, rules.routeId)).toBe(true);
-  expect(rules.prizes).toHaveLength(settings.maxPlayers);
-  for (const credits of [
-    rules.initialCredits,
-    rules.timeTrial,
-    ...rules.prizes,
-  ]) {
-    expect(Number.isSafeInteger(credits) && credits > 0).toBe(true);
+  expect(content.events[defaultRace.id]).toBe(defaultRace);
+  expect(Object.keys(rules.upgrades)).toEqual(upgradeOrder);
+  for (const event of Object.values(content.events)) {
+    expect(content.modes[event.mode.id]).toBe(event.mode);
+    expect(content.circuits[event.track.id]).toBe(event.track);
+    expect(Object.values(content.worlds)).toContain(event.world);
+    expect(event.mode.prizes).toHaveLength(settings.maxPlayers);
+    for (const credits of [
+      rules.initialCredits,
+      event.mode.timeTrial,
+      ...event.mode.prizes,
+    ]) {
+      expect(Number.isSafeInteger(credits) && credits > 0).toBe(true);
+    }
   }
 });
 

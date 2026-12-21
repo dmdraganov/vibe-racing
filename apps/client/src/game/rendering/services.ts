@@ -6,6 +6,7 @@ import type { RoadWorld } from '@game/core';
 import type { Finish, PlaceBox } from './bay-environment.ts';
 import { serviceConcrete, surface } from './bay-surfaces.ts';
 import type { SceneDetail } from './detail.ts';
+import { localPosition } from './road-placement.ts';
 import { worldMaterial } from './world-materials.ts';
 
 const colors = {
@@ -60,16 +61,36 @@ export function addServices(
   sign.diffuseTexture = surface(scene, 'wrench', 256, 256, badge);
   sign.emissiveTexture = sign.diffuseTexture;
   sign.emissiveColor.set(0.65, 0.65, 0.65);
+  // All sites share the same LOD files. Keep the fallback in world coordinates
+  // so even the lift posts and bench match the simulation during loading.
+  const shell = new TransformNode('service shell', scene);
+  const cladding = material('workshop cladding', '#32384a', 0.12);
+  for (const {
+    position,
+    halfExtents: [hx, hy, hz],
+    rotation,
+    pitch,
+  } of world.serviceWalls) {
+    box(
+      'workshop wall',
+      position,
+      [2 * hx, 2 * hy, 2 * hz],
+      cladding,
+      shell,
+      rotation,
+      0,
+      pitch
+    );
+  }
   const sites = world.repairStations.map((station) => {
     const {
       district,
-      position: [x, y, z],
+      position: [, y],
       rotation,
       halfWidth,
       halfDepth,
     } = station;
-    const cos = Math.cos(rotation),
-      sin = Math.sin(rotation);
+    const position = localPosition(station);
     // Keep the apron in the same static material batches as the road.
     function part(
       name: string,
@@ -80,14 +101,7 @@ export function addServices(
       finish: typeof slab,
       yaw = 0
     ) {
-      box(
-        name,
-        [x + cos * dx + sin * dz, y + dy, z - sin * dx + cos * dz],
-        size,
-        finish,
-        undefined,
-        rotation + yaw
-      );
+      box(name, position(dx, dy, dz), size, finish, undefined, rotation + yaw);
     }
     const height = Math.max(2, y + 2);
     part('service foundation', 4.5, -height / 2, 0, [30, height, 30], slab);
@@ -223,20 +237,14 @@ export function addServices(
       );
     }
     const root = new TransformNode(`service ${district}`, scene);
-    root.position.set(x + 4.5 * cos + 10 * sin, y, z - 4.5 * sin + 10 * cos);
+    root.position.set(...position(4.5, 0, 10));
     root.rotation.y = rotation;
-    // Keep a visible, driveable workshop even during loading or on asset failure.
-    const shell = new TransformNode('service shell', scene);
-    shell.parent = root;
-    box('closed bay', [4, 2.4, 0], [10, 4.8, 10], metal, shell);
-    box('open bay', [-8.5, 2.4, 0], [1, 4.8, 10], metal, shell);
-    box('rear wall', [-4.5, 2.4, 4.8], [7, 4.8, 0.4], metal, shell);
-    box('roof', [0, 5, 0], [18, 1, 10], paint, shell);
-    return { root, shell, color: Color3.FromHexString(colors[district]) };
+    box('roof', position(4.5, 5.5, 10), [18, 1, 10], paint, shell, rotation);
+    return { root, color: Color3.FromHexString(colors[district]) };
   });
   void import('./workshop.ts')
     .then(({ loadWorkshops }) =>
-      loadWorkshops(scene, sites, world.serviceModels, detail)
+      loadWorkshops(scene, sites, world.serviceModels, detail, shell)
     )
     .catch(() => {
       if (!scene.isDisposed)

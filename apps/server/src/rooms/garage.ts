@@ -1,11 +1,9 @@
 import { enqueueProfileWrite, retryWrite } from './profile-writes.ts';
-import { playableVehicles, settings } from '@game/content';
+import type { GarageReceipt, PlayerProfile } from '@game/core';
 import {
-  settleGarage,
-  type GarageCommand,
-  type GarageReceipt,
-  type PlayerProfile,
-} from '@game/core';
+  settleGarageWrite,
+  type GarageWrite,
+} from '../modules/players/garage-command.ts';
 import type { GarageMessage } from '@game/protocol';
 import { profiles } from '../modules/players/profiles.ts';
 
@@ -33,20 +31,17 @@ export class SessionGarage {
     return { eventId, status, delta, credits, ownedVehicles, garage, records };
   }
 
-  apply(command: GarageCommand) {
+  apply(command: GarageWrite, delayed?: () => void) {
     this.writes++;
     return enqueueProfileWrite(this.profile.profileId, async () => {
       const { eventId } = command;
       const store = profiles;
       const result = store
-        ? await retryWrite(() => store.garage(this.profile.profileId, command))
-        : settleGarage(
-            this.profile,
-            command,
-            this.receipts.get(eventId),
-            playableVehicles,
-            settings.economy
-          );
+        ? await retryWrite(
+            () => store.garage(this.profile.profileId, command),
+            delayed
+          )
+        : settleGarageWrite(this.profile, command, this.receipts.get(eventId));
       if (typeof result === 'string') return this.message(eventId, result);
       if (!profiles) this.receipts.set(eventId, result.receipt);
       this.profile = result.profile;
@@ -54,7 +49,7 @@ export class SessionGarage {
         eventId,
         result.receipt.evacuated
           ? 'evacuated'
-          : command.kind === 'repair'
+          : result.receipt.command.kind === 'repair'
             ? 'repaired'
             : 'ready',
         result.receipt.delta

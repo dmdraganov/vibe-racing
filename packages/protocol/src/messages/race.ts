@@ -1,5 +1,5 @@
 import { isCompatibleJoin, type JoinOptions } from './join.ts';
-import { isProfileToken } from './profile.ts';
+import { isObject, isProfileToken } from './profile.ts';
 
 export const raceMessages = {
   input: 'input',
@@ -13,9 +13,11 @@ export const raceMessages = {
   garageState: 'garageState',
 } as const;
 
+type InputBatch = [InputFrame, InputFrame];
+
 export const raceNetwork = {
   snapshotHz: 15,
-  stepsPerInput: 2,
+  stepsPerInput: 2 satisfies InputBatch['length'],
   interpolationMs: 120,
   inputTimeoutMs: 500,
 } as const;
@@ -73,7 +75,7 @@ export interface InputPacket {
   seq: number;
   revision: number;
   // An empty packet releases all controls immediately.
-  frames: [] | [InputFrame, InputFrame];
+  frames: [] | InputBatch;
 }
 
 function isCounter(value: unknown): value is number {
@@ -85,10 +87,9 @@ function isCounter(value: unknown): value is number {
   );
 }
 
-function isFrame(value: unknown): value is InputFrame {
-  if (!value || typeof value !== 'object') return false;
-  const frame = value as Record<string, unknown>;
+function isFrame(frame: unknown): frame is InputFrame {
   return (
+    isObject(frame) &&
     typeof frame.throttle === 'boolean' &&
     typeof frame.brake === 'boolean' &&
     typeof frame.handbrake === 'boolean' &&
@@ -97,17 +98,18 @@ function isFrame(value: unknown): value is InputFrame {
   );
 }
 
-export function isInputPacket(value: unknown): value is InputPacket {
-  if (!value || typeof value !== 'object') return false;
-  const packet = value as Record<string, unknown>;
-  return (
-    isCounter(packet.seq) &&
-    packet.seq > 0 &&
-    isCounter(packet.revision) &&
-    Array.isArray(packet.frames) &&
-    (packet.frames.length === 0 ||
-      (packet.frames.length === raceNetwork.stepsPerInput &&
-        isFrame(packet.frames[0]) &&
-        isFrame(packet.frames[1])))
-  );
+export function isInputPacket(packet: unknown): packet is InputPacket {
+  if (!isObject(packet)) return false;
+  const { seq, revision, frames } = packet;
+  if (
+    !isCounter(seq) ||
+    seq === 0 ||
+    !isCounter(revision) ||
+    !Array.isArray(frames)
+  )
+    return false;
+  if (frames.length === 0) return true;
+  if (frames.length !== raceNetwork.stepsPerInput) return false;
+  for (const frame of frames) if (!isFrame(frame)) return false;
+  return true;
 }

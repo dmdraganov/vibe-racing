@@ -1,20 +1,22 @@
+import type { EconomySettings, Levels, Upgrade } from '@game/content';
 import { isObject, readRecords } from './profile.ts';
 
-const categories = [
-  'engine',
-  'turbo',
-  'gear',
-  'brake',
-  'suspension',
-  'tire',
-  'nitro',
-] as const;
-type Category = (typeof categories)[number];
-type Levels = Record<Category, number>;
+const maxLevel: EconomySettings['upgrades'][Upgrade]['prices']['length'] = 3;
+const stockLevels: Levels = {
+  engine: 0,
+  turbo: 0,
+  gear: 0,
+  brake: 0,
+  suspension: 0,
+  tire: 0,
+  nitro: 0,
+};
 
-function isCategory(value: unknown): value is Category {
-  return categories.some((key) => key === value);
+function isCategory(value: unknown): value is Upgrade {
+  return typeof value === 'string' && Object.hasOwn(stockLevels, value);
 }
+
+const categories = Object.keys(stockLevels).filter(isCategory);
 
 function bounded(value: unknown, min: number, max: number): value is number {
   return (
@@ -25,10 +27,15 @@ function bounded(value: unknown, min: number, max: number): value is number {
   );
 }
 
-function isLevels(value: unknown): value is Levels {
-  return (
-    isObject(value) && categories.every((key) => bounded(value[key], 0, 3))
-  );
+function readLevels(value: unknown): Levels | null {
+  if (!isObject(value)) return null;
+  const levels = { ...stockLevels };
+  for (const key of categories) {
+    const level = value[key];
+    if (!bounded(level, 0, maxLevel)) return null;
+    levels[key] = level;
+  }
+  return levels;
 }
 
 function requestId(value: unknown): value is string {
@@ -38,7 +45,7 @@ function requestId(value: unknown): value is string {
 export type GarageRequest = { eventId: string; vehicleId: string } & (
   | { kind: 'select' }
   | { kind: 'buy' }
-  | { kind: 'upgrade'; category: Category; level: number }
+  | { kind: 'upgrade'; category: Upgrade; level: number }
   | { kind: 'repair' }
 );
 
@@ -52,22 +59,25 @@ export function readGarageRequest(
   if (!requestId(eventId) || !known(vehicleId)) return null;
   if (kind === 'select' || kind === 'buy' || kind === 'repair')
     return { kind, eventId, vehicleId };
-  if (kind === 'upgrade' && isCategory(category) && bounded(level, 1, 3))
+  if (kind === 'upgrade' && isCategory(category) && bounded(level, 1, maxLevel))
     return { kind, eventId, vehicleId, category, level };
   return null;
 }
 
 type GarageCar = { hp: number; levels: Levels };
+const garageStatuses = [
+  'ready',
+  'invalid',
+  'conflict',
+  'insufficient',
+  'unavailable',
+  'evacuated',
+  'repaired',
+] as const;
+
 export interface GarageMessage {
   eventId: string;
-  status:
-    | 'ready'
-    | 'invalid'
-    | 'conflict'
-    | 'insufficient'
-    | 'unavailable'
-    | 'evacuated'
-    | 'repaired';
+  status: (typeof garageStatuses)[number];
   credits: number;
   delta: number;
   records: Record<string, number>;
@@ -80,16 +90,11 @@ export function readGarageMessage(
   known: (id: unknown) => id is string
 ): GarageMessage | null {
   if (!isObject(value)) return null;
-  const { eventId, status, credits, delta, ownedVehicles, garage } = value;
+  const { eventId, credits, delta, ownedVehicles, garage } = value;
+  const status = garageStatuses.find((item) => item === value.status);
   if (
     (eventId !== '' && !requestId(eventId)) ||
-    (status !== 'ready' &&
-      status !== 'invalid' &&
-      status !== 'conflict' &&
-      status !== 'insufficient' &&
-      status !== 'unavailable' &&
-      status !== 'evacuated' &&
-      status !== 'repaired') ||
+    !status ||
     !bounded(credits, 0, Number.MAX_SAFE_INTEGER) ||
     !bounded(delta, -Number.MAX_SAFE_INTEGER, 0) ||
     !Array.isArray(ownedVehicles) ||
@@ -104,9 +109,10 @@ export function readGarageMessage(
   const cars: Record<string, GarageCar> = {};
   for (const id of ownedVehicles) {
     const car = garage[id];
-    if (!isObject(car) || !bounded(car.hp, 1, 100) || !isLevels(car.levels))
-      return null;
-    cars[id] = { hp: car.hp, levels: car.levels };
+    if (!isObject(car) || !bounded(car.hp, 1, 100)) return null;
+    const levels = readLevels(car.levels);
+    if (!levels) return null;
+    cars[id] = { hp: car.hp, levels };
   }
   return {
     eventId,
@@ -114,7 +120,7 @@ export function readGarageMessage(
     credits,
     delta,
     records,
-    ownedVehicles,
+    ownedVehicles: [...ownedVehicles],
     garage: cars,
   };
 }

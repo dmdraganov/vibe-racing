@@ -11,9 +11,10 @@ import {
   createFreeDrive,
   idleDrivingInput,
   nearestRepair,
+  repairDecision,
 } from '@game/core';
 import { expect, test } from 'vitest';
-import { repairPrompt } from '../../apps/client/src/ui/hud/race-hud.ts';
+import { repairPrompt as describeRepair } from '../../apps/client/src/ui/hud/race-hud.ts';
 
 const world = buildRoadWorld(
   content.worlds['afterlight-bay'],
@@ -90,6 +91,16 @@ test('клиент разрешает ремонт до 5 км/ч включит
     nitroActive: false,
   };
   const cost = 25 * settings.economy.repairPerHp;
+  function repairPrompt(
+    track: typeof world,
+    pose: typeof car,
+    credits: number | undefined
+  ) {
+    return describeRepair(
+      repairDecision(track, pose, credits, settings.economy),
+      credits
+    );
+  }
   expect(repairPrompt(world, car, cost)).toEqual({
     enabled: true,
     text: `Ремонт за ${cost} кр.`,

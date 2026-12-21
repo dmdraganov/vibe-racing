@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './solo.ts';
 import type { Environment } from '@game/core';
 import type {} from '../../apps/client/src/scenes/drive-observer.ts';
 
@@ -11,10 +12,6 @@ declare global {
 test.use({ viewport: { width: 800, height: 500 } });
 
 test.beforeEach(async ({ page }) => {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   await page.addInitScript(() => {
     window.observeFreeDrive = (_readPose, readEnvironment) => {
       window.readSoloEnvironment = readEnvironment;

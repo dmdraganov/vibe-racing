@@ -3,7 +3,7 @@ import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.j
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import type { Material } from '@babylonjs/core/Materials/material.js';
 import type { WeatherCar } from '../effects/rain.ts';
-import type { Graphics } from '../../ui/graphics.ts';
+import type { Graphics } from '../../settings/graphics.ts';
 
 // Chromium/ANGLE rejects the unused vec3[64] function arguments in Babylon's
 // PCSS helpers on some GPUs. This scene only ever uses PCF. Exclude that

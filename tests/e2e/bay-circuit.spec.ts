@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import { test } from './solo.ts';
 import { settings } from '@game/content';
 import { createProfile, type DrivingInput } from '@game/core';
 import { seedGarage } from './garage.ts';
@@ -104,10 +105,6 @@ if (lighting) {
 }
 
 async function installClock(page: Page, continuous: boolean) {
-  await page.route(
-    (url) => url.pathname.startsWith('/game/'),
-    (route) => route.abort()
-  );
   const frameMs = (1000 * replayTicksPerFrame) / settings.physics.tickRate;
   // Drive the browser's real render loop with a deterministic clock.
   await page.addInitScript((delta) => {

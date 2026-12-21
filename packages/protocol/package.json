@@ -8,5 +8,8 @@
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.53"
+  },
+  "devDependencies": {
+    "@game/content": "*"
   }
 }

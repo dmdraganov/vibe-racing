@@ -5,6 +5,7 @@ export {
   type ProfileMessage,
 } from './messages/profile.ts';
 export { LobbyState } from './schemas/lobby.ts';
+export { decodeCooldowns, encodeCooldowns } from './messages/cooldowns.ts';
 export {
   readGarageRequest,
   readGarageMessage,
@@ -26,6 +27,8 @@ export {
   RaceResultState,
   RaceRoomState,
   type RacePlayer,
+  type RacePlayerStatus,
+  type RacePhase,
   type RaceRoomSnapshot,
 } from './schemas/race.ts';
 

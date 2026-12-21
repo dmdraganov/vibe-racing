@@ -4,12 +4,13 @@ import { isProfileToken } from '@game/protocol';
 import {
   createProfile,
   type EventOutcome,
-  type GarageCommand,
   type GarageSettlement,
   type PlayerProfile,
   type Settlement,
 } from '@game/core';
 import { createPostgresProfiles } from '../../database/postgres-profiles.ts';
+import { reportFailure } from '../../diagnostics.ts';
+import type { GarageWrite } from './garage-command.ts';
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -37,6 +38,7 @@ export function createProfiles(connectionString: string) {
         await database.insertProfile(profile, hashToken(guestToken));
         return { profile, token: guestToken };
       } catch {
+        reportFailure('profile-login');
         return 'unavailable';
       }
     },
@@ -48,19 +50,21 @@ export function createProfiles(connectionString: string) {
       try {
         return await database.settle(profileId, outcome);
       } catch {
+        reportFailure('result-write');
         return 'unavailable';
       }
     },
 
     async garage(
       profileId: string,
-      command: GarageCommand
+      command: GarageWrite
     ): Promise<
       GarageSettlement | 'conflict' | 'invalid' | 'insufficient' | 'unavailable'
     > {
       try {
         return await database.garage(profileId, command);
       } catch {
+        reportFailure('garage-write');
         return 'unavailable';
       }
     },

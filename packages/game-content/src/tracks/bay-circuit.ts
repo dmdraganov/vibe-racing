@@ -1,7 +1,7 @@
 import type { CircuitConfig } from '../types/track.ts';
 
 export const bayCircuit = {
-  id: 'bay-circuit',
+  id: 'bay-circuit' as const,
   name: 'Bay Circuit',
   surface: 'asphalt' as const,
   roadWidth: 14,

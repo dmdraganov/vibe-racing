@@ -118,7 +118,7 @@ export function saveLocalOutcome(
 ): Promise<Settlement | 'conflict' | 'unavailable'> {
   return save(outcome.eventId, (profile, previous) => {
     if (previous && 'command' in previous) return 'conflict';
-    return settleEvent(profile, outcome, previous);
+    return settleEvent(profile, outcome, previous, settings.economy);
   });
 }
 

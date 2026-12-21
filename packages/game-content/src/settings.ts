@@ -1,7 +1,6 @@
 import type { NitroConfig } from './types/vehicle.ts';
 import type { RaceSettings } from './types/track.ts';
-import { mx5 } from './vehicles/mx5.ts';
-import { bayCircuit } from './tracks/bay-circuit.ts';
+import { defaultVehicleId } from './catalog.ts';
 
 interface UpgradePrices {
   prices: readonly [number, number, number];
@@ -20,17 +19,27 @@ interface Upgrades {
 export type Upgrade = keyof Upgrades;
 export type Levels = Record<Upgrade, number>;
 
+// Persisted setup keys use this order. A change requires a record migration.
+export const upgradeOrder = [
+  'engine',
+  'turbo',
+  'gear',
+  'brake',
+  'suspension',
+  'tire',
+  'nitro',
+] as const satisfies readonly Upgrade[];
+
 export interface EconomySettings {
   initialCredits: number;
   initialVehicle: string;
-  routeId: string;
-  timeTrial: number;
-  prizes: readonly number[];
   nightMultiplier: number;
   upgrades: Upgrades;
   repairPerHp: number;
   repairSpeedKmh: number;
   evacuationCost: number;
+  drift: { pointsPerCredit: number; maxCredits: number };
+  pursuit: { rewards: readonly number[]; fine: number };
 }
 
 export interface PhysicsSettings {
@@ -58,17 +67,16 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 13,
+  contentVersion: 14,
   economy: {
     initialCredits: 3000,
-    initialVehicle: mx5.id,
-    routeId: bayCircuit.id,
-    timeTrial: 1400,
-    prizes: [2000, 1400, 900, 600],
+    initialVehicle: defaultVehicleId,
     nightMultiplier: 1.25,
     repairPerHp: 8,
     repairSpeedKmh: 5,
     evacuationCost: 800,
+    drift: { pointsPerCredit: 10, maxCredits: 2500 },
+    pursuit: { rewards: [300, 600, 900, 1400, 2000], fine: 1000 },
     upgrades: {
       engine: { prices: [1500, 3000, 5000], acceleration: 0.06 },
       turbo: { prices: [1800, 3400, 5500], acceleration: 0.04, topSpeed: 0.02 },

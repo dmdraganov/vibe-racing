@@ -4,7 +4,7 @@ import {
   preset,
   profile,
   screenSettings,
-} from '../../apps/client/src/ui/graphics.ts';
+} from '../../apps/client/src/settings/graphics.ts';
 
 test('старые профили графики сохраняют уровень и получают масштаб 100%', () => {
   for (const quality of levels) {

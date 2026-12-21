@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { submitRoom } from './room.ts';
 
 test('Сборка: смена режимов, старт по коду и возврат в меню', async ({
   page,
@@ -15,16 +16,13 @@ test('Сборка: смена режимов, старт по коду и во�
   await page.keyboard.press('Escape');
   await page.locator('#exit-drive').click();
   await expect(page.locator('#main-menu')).toBeVisible();
-  await page.locator('#online-name').fill('Лена');
-  await page.locator('#create-room').click();
+  await submitRoom(page, 'Лена');
   const code = page.locator('#room-code');
   await expect(code).toBeVisible({ timeout: 20_000 });
   const guest = await context.newPage();
   guest.on('pageerror', (error) => errors.push(error.message));
   await guest.goto('/');
-  await guest.locator('#online-name').fill('Макс');
-  await guest.locator('#join-code').fill(await code.innerText());
-  await guest.locator('#join-room').click();
+  await submitRoom(guest, 'Макс', await code.innerText());
   await expect(guest.locator('#room-players li')).toHaveCount(2, {
     timeout: 20_000,
   });

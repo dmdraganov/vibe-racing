@@ -1,47 +1,49 @@
 import { settings } from '@game/content';
-import {
-  repairLocation,
-  type DriveState,
-  type RaceResult,
-  type RaceState,
-  type RoadWorld,
+import type {
+  RepairDecision,
+  DriveState,
+  RaceResult,
+  RaceState,
+  RoadWorld,
 } from '@game/core';
+import { byId, required, requiredSvg, writeText as write } from '../dom.ts';
 
 const dialLimit = 320;
 const sweep = 270;
 const repairSpeedKmh = settings.economy.repairSpeedKmh;
 
 export function repairPrompt(
-  world: RoadWorld,
-  car: DriveState,
+  decision: RepairDecision,
   credits: number | undefined
 ) {
-  const location = repairLocation(world, car);
-  if (!location) return;
-  if (car.hp >= 100)
-    return { enabled: false, text: 'Машина исправна' };
-  if (location === 'bay')
-    return {
-      enabled: false,
-      text: 'Для ремонта вернитесь в жёлтую рамку перед боксом',
-    };
-  if (location === 'apron')
-    return { enabled: false, text: 'Остановитесь в жёлтой рамке' };
-  const cost = Math.ceil((100 - car.hp) * settings.economy.repairPerHp);
+  const { cost } = decision;
   const price = `Ремонт за ${cost} кр.`;
-  if (Math.abs(car.speed) > repairSpeedKmh / 3.6)
-    return {
-      enabled: false,
-      text: `${price} Снизьте скорость до ${repairSpeedKmh} км/ч`,
-    };
-  if (credits === undefined)
-    return { enabled: false, text: `${price} Нет данных профиля` };
-  if (credits < cost)
-    return {
-      enabled: false,
-      text: `${price} Не хватает ${cost - credits} кр.`,
-    };
-  return { enabled: true, text: price };
+  if (decision.allowed) return { enabled: true, text: price };
+  switch (decision.reason) {
+    case 'outside':
+      return;
+    case 'healthy':
+      return { enabled: false, text: 'Машина исправна' };
+    case 'bay':
+      return {
+        enabled: false,
+        text: 'Для ремонта вернитесь в жёлтую рамку перед боксом',
+      };
+    case 'apron':
+      return { enabled: false, text: 'Остановитесь в жёлтой рамке' };
+    case 'speed':
+      return {
+        enabled: false,
+        text: `${price} Снизьте скорость до ${repairSpeedKmh} км/ч`,
+      };
+    case 'profile':
+      return { enabled: false, text: `${price} Нет данных профиля` };
+    case 'insufficient':
+      return {
+        enabled: false,
+        text: `${price} Не хватает ${cost - (credits ?? 0)} кр.`,
+      };
+  }
 }
 
 function buildDial(group: Element) {
@@ -82,7 +84,7 @@ export function createRaceHud(
   circuit: RoadWorld,
   vehicle: string
 ) {
-  const find = (id: string) => screen.querySelector<HTMLElement>(`#${id}`)!;
+  const find = (id: string) => byId(id, screen);
   const hud = find('race-hud');
   find('drive-car').textContent = vehicle;
   const clock = find('world-clock');
@@ -94,27 +96,23 @@ export function createRaceHud(
   const arrow = find('course-arrow');
   const distance = find('course-distance');
   const message = find('race-message');
-  const start = screen.querySelector<HTMLButtonElement>('#start-race')!;
-  const key = start.querySelector('kbd')!;
+  const start = required(screen, '#start-race', 'button');
+  const key = required(start, 'kbd');
   const action = find('drive-action');
   const health = find('drive-hp');
   let notice = '';
   let noticeUntil = 0;
   const speed = find('drive-speed');
   const controls = find('drive-controls');
-  const needle = screen.querySelector('#speed-needle')!;
-  const arc = screen.querySelector('#speed-arc')!;
-  const boost = screen.querySelector('#boost-arc')!;
-  buildDial(screen.querySelector('#dial-ticks')!);
+  const needle = requiredSvg(screen, '#speed-needle', 'path');
+  const arc = requiredSvg(screen, '#speed-arc', 'path');
+  const boost = requiredSvg(screen, '#boost-arc', 'path');
+  buildDial(requiredSvg(screen, '#dial-ticks', 'g'));
   let lastSpeed: number | undefined;
   let lastNitro = -1;
-  const nitro = screen.querySelector<HTMLMeterElement>('#nitro')!;
+  const nitro = required(screen, '#nitro', 'meter');
   const percent = find('nitro-percent');
-  const results = screen.querySelector<HTMLDialogElement>('#race-results')!;
-
-  function write(element: HTMLElement, content: string) {
-    if (element.textContent !== content) element.textContent = content;
-  }
+  const results = required(screen, '#race-results', 'dialog');
 
   return {
     setVehicle(name: string) {

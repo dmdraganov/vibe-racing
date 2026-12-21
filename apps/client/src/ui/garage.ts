@@ -2,6 +2,7 @@ import {
   defaultVehicleId,
   playableVehicles,
   settings,
+  upgradeOrder,
   type Levels,
   type Upgrade,
   type VehicleId,
@@ -13,8 +14,8 @@ import {
   type PlayerProfile,
 } from '@game/core';
 import type { createPreview } from '../game/rendering/preview.ts';
-import { loadLocalProfile, saveLocalGarage } from '../profiles/local.ts';
-import { refreshLocalProfile } from './profile.ts';
+import { eventId as createEventId } from '../event-id.ts';
+import { required } from './dom.ts';
 
 const descriptions: Record<VehicleId, string> = {
   mx5: 'Лёгкий родстер быстро меняет направление. Удобен для знакомства с трассой.',
@@ -35,14 +36,9 @@ const upgrades: Record<Upgrade, string> = {
   tire: 'Шины',
   nitro: 'Нитро',
 };
-const errors = {
-  conflict: 'Профиль изменился. Откройте гараж заново.',
-  invalid: 'Операция недоступна. Проверьте машину и уровень улучшения.',
-  insufficient: 'Недостаточно кредитов.',
-  unavailable: 'Не удалось сохранить изменения. Попробуйте ещё раз.',
-};
 const money = (value: number) => `${value.toLocaleString('ru')} кр.`;
-type Submit = (command: GarageCommand) => Promise<PlayerProfile | string>;
+type Purchase = Extract<GarageCommand, { kind: 'buy' | 'upgrade' }>;
+type Submit = (command: Purchase) => Promise<PlayerProfile | string>;
 
 function stats(id: VehicleId, levels: Levels) {
   const { physics, nitro } = tuneVehicle(
@@ -83,67 +79,33 @@ function comparison(
   });
 }
 
-export function bindGarage(onSelect: (id: VehicleId) => void) {
-  const open = document.querySelector<HTMLButtonElement>('#choose-car')!;
-  const label = document.querySelector<HTMLElement>('#selected-car')!;
-  let selected: VehicleId = defaultVehicleId;
-  label.textContent = playableVehicles[selected].name;
-  open.addEventListener('click', async () => {
-    open.disabled = true;
-    const profile = await loadLocalProfile();
-    open.disabled = false;
-    if (!open.getClientRects().length) return;
-    openGarage(
-      profile,
-      selected,
-      async (command) => {
-        const result = await saveLocalGarage(command);
-        if (typeof result === 'string') return errors[result];
-        refreshLocalProfile();
-        return result.profile;
-      },
-      (id) => {
-        selected = id;
-        label.textContent = playableVehicles[id].name;
-        onSelect(id);
-      },
-      'Одиночная игра'
-    );
-  });
-  return () => selected;
-}
-
-export function openOnlineGarage(
-  profile: PlayerProfile,
-  vehicleId: VehicleId,
-  submit: Submit,
-  onSelect: (id: VehicleId) => void
-): void {
-  openGarage(profile, vehicleId, submit, onSelect, 'Онлайн');
-}
-
-function openGarage(
+export function openGarage(
   profile: PlayerProfile | null,
   selected: VehicleId,
   submit: Submit,
   onSelect: (id: VehicleId) => void,
   mode: string
 ) {
-  const dialog = document.querySelector<HTMLDialogElement>('#garage')!;
+  const dialog = required(document, '#garage', 'dialog');
   if (dialog.open) return;
   const events = new AbortController();
   const { signal } = events;
-  const fieldset = dialog.querySelector('fieldset')!;
+  const fieldset = required(dialog, 'fieldset', 'fieldset');
   const tabs = dialog.querySelectorAll<HTMLButtonElement>(
     '#garage-tabs button'
   );
-  const tuning = dialog.querySelector<HTMLElement>('#garage-upgrades')!;
-  const purchase = dialog.querySelector<HTMLButtonElement>('#garage-purchase')!;
-  const select = dialog.querySelector<HTMLButtonElement>('[value="select"]')!;
-  const status = dialog.querySelector('#garage-status')!;
-  const options = dialog.querySelector('#garage-options')!;
-  const canvas = dialog.querySelector('canvas')!;
-  const message = dialog.querySelector('#preview-message')!;
+  const tuning = required(dialog, '#garage-upgrades');
+  const purchase = required(dialog, '#garage-purchase', 'button');
+  const select = required(dialog, '[value="select"]', 'button');
+  const status = required(dialog, '#garage-status');
+  const options = required(dialog, '#garage-options');
+  const canvas = required(dialog, 'canvas', 'canvas');
+  const message = required(dialog, '#preview-message');
+  const balance = required(dialog, '#garage-balance');
+  const name = required(dialog, '#garage-vehicle');
+  const description = required(dialog, '#garage-description');
+  const specsList = required(dialog, '#garage-specs');
+  const quote = required(dialog, '#garage-quote');
   const buttons = new Map<VehicleId, HTMLButtonElement>();
   const categories = new Map<Upgrade, HTMLButtonElement>();
   const owned = (id: VehicleId) =>
@@ -152,7 +114,7 @@ function openGarage(
   let tab = 'owned';
   let category: Upgrade = 'engine';
   let preview: ReturnType<typeof createPreview> | undefined;
-  dialog.querySelector('#garage-title')!.textContent = `Гараж (${mode})`;
+  required(dialog, '#garage-title').textContent = `Гараж (${mode})`;
   options.replaceChildren();
   tuning.replaceChildren();
 
@@ -182,17 +144,14 @@ function openGarage(
     }
     tuning.hidden = !tuningCar;
     for (const [key, button] of categories) {
-      button.textContent = `${upgrades[key]} ${levels[key]}/3`;
+      button.textContent = `${upgrades[key]} ${levels[key]}/${settings.economy.upgrades[key].prices.length}`;
       button.setAttribute('aria-pressed', String(key === category));
     }
-    dialog.querySelector('#garage-balance')!.textContent = profile
+    balance.textContent = profile
       ? `Баланс: ${money(profile.credits)}`
       : 'Без профиля';
-    dialog.querySelector('#garage-vehicle')!.textContent =
-      `${vehicle.name} (${mine ? `в гараже, ${hp} HP` : 'в продаже'})`;
-    dialog.querySelector('#garage-description')!.textContent = tuningCar
-      ? ''
-      : descriptions[current];
+    name.textContent = `${vehicle.name} (${mine ? `в гараже, ${hp} HP` : 'в продаже'})`;
+    description.textContent = tuningCar ? '' : descriptions[current];
     const fleet = Object.values(playableVehicles);
     const specs = tuningCar
       ? comparison(current, levels, category, price !== undefined)
@@ -214,7 +173,7 @@ function openGarage(
             physics.grip / Math.max(...fleet.map((car) => car.physics.grip)),
           ],
         ] as const);
-    dialog.querySelector('#garage-specs')!.replaceChildren(
+    specsList.replaceChildren(
       ...specs.map(([name, value, fraction]) => {
         const group = document.createElement('div');
         const term = document.createElement('dt');
@@ -237,7 +196,6 @@ function openGarage(
     purchase.textContent = tuningCar
       ? `Улучшить до ур. ${levels[category] + 1}`
       : 'Купить';
-    const quote = dialog.querySelector('#garage-quote')!;
     quote.textContent =
       price === undefined
         ? tuningCar
@@ -275,13 +233,17 @@ function openGarage(
       { signal }
     );
   }
-  for (const key of Object.keys(upgrades) as Upgrade[]) {
+  for (const key of upgradeOrder) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.addEventListener('click', () => {
-      category = key;
-      render();
-    });
+    button.addEventListener(
+      'click',
+      () => {
+        category = key;
+        render();
+      },
+      { signal }
+    );
     categories.set(key, button);
     tuning.append(button);
   }
@@ -293,7 +255,7 @@ function openGarage(
     badge.textContent = tier;
     badge.setAttribute('aria-label', `Класс ${tier}`);
     button.append(badge);
-    button.addEventListener('click', () => show(id));
+    button.addEventListener('click', () => show(id), { signal });
     buttons.set(id, button);
     options.append(button);
   }
@@ -303,17 +265,19 @@ function openGarage(
     async () => {
       if (!profile || fieldset.disabled || purchase.disabled || purchase.hidden)
         return;
-      const eventId = `garage-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
-      const command: GarageCommand =
-        tab === 'shop'
-          ? { kind: 'buy', vehicleId: current, eventId }
-          : {
+      const eventId = createEventId('garage');
+      const state = profile.garage[current];
+      if (tab !== 'shop' && !state) return;
+      const command: Purchase =
+        tab === 'tuning' && state
+          ? {
               kind: 'upgrade',
               vehicleId: current,
               eventId,
               category,
-              level: profile.garage[current]!.levels[category] + 1,
-            };
+              level: state.levels[category] + 1,
+            }
+          : { kind: 'buy', vehicleId: current, eventId };
       fieldset.disabled = true;
       status.textContent = 'Сохранение…';
       try {
@@ -329,7 +293,9 @@ function openGarage(
           );
         }
       } catch {
-        if (!signal.aborted) status.textContent = errors.unavailable;
+        if (!signal.aborted)
+          status.textContent =
+            'Не удалось сохранить изменения. Попробуйте ещё раз.';
       } finally {
         if (!signal.aborted) fieldset.disabled = false;
       }

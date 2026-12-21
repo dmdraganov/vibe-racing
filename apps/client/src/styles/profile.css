@@ -1,0 +1,52 @@
+.profile-strip {
+  --profile-accent: #ff866c;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #8794ab66;
+  border-inline-start: 3px solid var(--profile-accent);
+  background: #161a29;
+  color: #fff3e6;
+  text-shadow: none;
+  text-align: left;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.profile-caption {
+  margin: 0;
+  color: var(--profile-accent);
+  font-size: 0.7rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.profile-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+}
+
+.profile-metrics dt {
+  color: #c3c4d2;
+  font-size: max(0.65rem, 0.82em);
+  font-weight: 650;
+}
+
+.profile-metrics dd {
+  margin: 0.12em 0 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-status {
+  margin: 0;
+  color: #c3c4d2;
+  font-size: max(0.7rem, 0.85em);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.profile-strip:is([data-status='unavailable'], [data-status='conflict']) {
+  --profile-accent: #ffc078;
+}

@@ -8,6 +8,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { SceneDetail } from './detail.ts';
+import { createVehicleLods, vehicleLodPath } from './vehicle-lods.ts';
 import { createVehicleMaterials } from './vehicle-materials.ts';
 
 function instantiate(asset: AssetContainer, car: TransformNode, level: number) {
@@ -131,59 +132,49 @@ export function createVehicleLoader(
     ready: (loaded: boolean) => void,
     local: boolean
   ) => {
-    const levels = new Map<number, ReturnType<typeof instantiate>>();
-    const requested = new Set<number>();
-    let pending = 0;
     let target = 0;
     let current: ReturnType<typeof instantiate> | undefined;
     let distance = 0;
     let braking = false;
     let steering = 0;
 
-    function show(level: ReturnType<typeof instantiate>) {
+    function show(level: ReturnType<typeof instantiate> | null) {
+      if (!level) return ready(false);
       if (current === level) return;
       if (current && !level.ready()) return;
+      const first = !current;
       current?.root.setEnabled(false);
       current = level;
       current.animate(distance, braking, steering);
       current.root.setEnabled(true);
-      ready(true);
+      if (first) ready(true);
     }
-    async function request(level: number) {
-      if (requested.has(level)) return;
-      requested.add(level);
-      pending++;
-      const url = path.replace('-lod0.glb', `-lod${level}.glb`);
-      const asset = await load(url, level);
-      pending--;
-      if (scene.isDisposed || car.isDisposed()) return;
-      if (asset) {
+    const select = createVehicleLods<ReturnType<typeof instantiate>>(
+      async (level) => {
+        const url = vehicleLodPath(path, level);
+        const asset = await load(url, level);
+        if (scene.isDisposed || car.isDisposed()) return { status: 'disposed' };
+        if (!asset) return { status: 'unavailable' };
         try {
-          const model = instantiate(asset, car, level);
-          levels.set(level, model);
-          if (!current || target === level) show(model);
-          return;
+          return { status: 'loaded', model: instantiate(asset, car, level) };
         } catch {
           console.warn('Неверная структура модели', url);
+          return { status: 'invalid' };
         }
-      }
-      if (current || pending) return;
-      const fallback = [1, 2, 3, 0].find((index) => !requested.has(index));
-      if (fallback !== undefined) void request(fallback);
-      else ready(false);
-    }
+      },
+      show,
+      () => performance.now()
+    );
     if (detail) {
       const observer = scene.onBeforeRenderObservable.add(() => {
         const eye = scene.activeCamera?.position;
         if (!eye) return;
         target = detail.carLevel(Vector3.Distance(eye, car.position), target);
-        const model = levels.get(target);
-        if (model) show(model);
-        else if (!requested.has(target)) void request(target);
+        void select(target);
       });
       car.onDisposeObservable.addOnce(() => observer.remove());
     }
-    if (!detail || local) void request(0);
+    if (!detail || local) void select(0);
     return (travel: number, brake: boolean, turn: number) => {
       distance += travel;
       braking = brake;

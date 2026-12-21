@@ -1,0 +1,141 @@
+.mode-deck,
+.game-modes {
+  display: grid;
+  gap: 1.3vw;
+}
+
+.mode-deck {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.game-modes {
+  grid-column: span 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.game-modes button,
+.online-form {
+  position: relative;
+  min-height: clamp(10rem, 23vh, 20rem);
+  box-sizing: border-box;
+  padding: clamp(0.6rem, 1.25vw, 1.6rem);
+  color: var(--paper);
+  text-align: left;
+}
+
+.game-modes button {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  isolation: isolate;
+  font-size: clamp(1.3rem, 2.95vw, 4rem);
+  letter-spacing: -0.035em;
+  background:
+    linear-gradient(transparent 25%, #100f21e8 90%),
+    var(--bay) center / cover;
+}
+
+#time-trial {
+  background:
+    linear-gradient(transparent 27%, #100f21e8 90%),
+    url('/assets/textures/time-trial.svg') center top / cover;
+}
+
+.game-modes small,
+.online-form small {
+  font-size: clamp(0.78rem, 1.1vw, 1.3rem);
+  letter-spacing: 0.055em;
+  margin-bottom: 0.15em;
+}
+
+.game-modes button:is(:hover, :focus-visible),
+.mode-deck:not(:has(:hover, :focus-within)) #time-trial {
+  color: var(--ink);
+  outline: 4px solid var(--paper);
+  outline-offset: 3px;
+  transform: translateY(-0.3rem);
+}
+
+.game-modes button:is(:hover, :focus-visible)::after,
+.mode-deck:not(:has(:hover, :focus-within)) #time-trial::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2.45em;
+  z-index: -1;
+  background: var(--paper);
+  clip-path: polygon(
+    0 9%,
+    15% 11%,
+    25% 7%,
+    27% 10%,
+    53% 2%,
+    56% 6%,
+    64% 4%,
+    84% 12%,
+    85% 9%,
+    100% 15%,
+    100% 100%,
+    0 100%
+  );
+}
+
+.online-form input {
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #8794ab66;
+  background: #161a29;
+  color: inherit;
+  font: inherit;
+}
+
+.online-form output {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 420px) {
+  .online-form label {
+    grid-column: 1 / -1;
+  }
+}
+
+.online-form {
+  background: linear-gradient(110deg, #292838 45%, #393046);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0.5rem;
+  border-top: 3px solid #76ffed;
+}
+
+.online-form h2 {
+  grid-column: 1/-1;
+  margin: 0 0 0.25em;
+  font-size: clamp(1.35rem, 2.1vw, 3rem);
+}
+
+.online-form small {
+  color: #76ffed;
+}
+
+.online-form label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.online-form input,
+.online-form button {
+  padding: 0.55em;
+  font-size: clamp(0.8rem, 1.05vw, 1.2rem);
+}
+
+.online-form input::placeholder {
+  color: #cbc9d4;
+}
+
+.online-form button {
+  background-color: #494458;
+}

@@ -1,0 +1,94 @@
+:root {
+  color-scheme: dark;
+  background: #15132d;
+  color: #fff3e6;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  border: 1px solid #8794ab66;
+  border-radius: 0.3rem;
+  padding: 0.72rem 1rem;
+  background: #161a29;
+  color: #fff3e6;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #32394d;
+}
+
+button:focus-visible {
+  outline: 2px solid #fff3e6;
+  outline-offset: 4px;
+}
+
+.primary {
+  border-color: transparent;
+  background: #ffc078;
+  color: #201525;
+}
+
+.primary:hover {
+  background: #ffdaaa;
+}
+
+output {
+  color: #bfbada;
+}
+
+@font-face {
+  font-family: 'Roboto Condensed';
+  src: url('/assets/fonts/roboto-condensed-latin-800-italic.woff2')
+    format('woff2');
+  font-weight: 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Roboto Condensed';
+  src: url('/assets/fonts/roboto-condensed-cyrillic-800-italic.woff2')
+    format('woff2');
+  font-weight: 800;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+2116;
+}
+
+kbd {
+  font-size: 0.85em;
+}
+
+button kbd {
+  margin-left: 0.3em;
+  color: #c3c4d2;
+}
+
+dialog {
+  width: min(16rem, 80vw);
+  border: 1px solid #8794ab66;
+  padding: 1.5rem;
+  color: #fff3e6;
+}
+
+dialog h2 {
+  margin: 0 0 1rem;
+}
+
+dialog button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.5rem;
+}
