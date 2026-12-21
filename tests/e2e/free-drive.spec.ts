@@ -9,6 +9,132 @@ test.use({
   viewport: { width: 900, height: 560 },
 });
 
+function deferredSignal() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test('вкладки гаража доступны, пока готовится 3D', async ({ page }) => {
+  const pending = deferredSignal();
+  const requested = deferredSignal();
+  await page.route('**/assets/textures/garage.env', async (route) => {
+    requested.resolve();
+    await pending.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto('/');
+    await page.locator('#choose-car').click();
+    await requested.promise;
+    const garage = page.locator('#garage');
+    await expect(garage.locator('#preview-message')).toHaveText(
+      'Загрузка 3D-модели…'
+    );
+    await expect(garage.locator('canvas')).toHaveCSS('opacity', '0');
+    await garage.getByRole('button', { name: 'Автосалон' }).click();
+    await expect(garage.locator('#garage-options button')).toHaveCount(5);
+    await page.keyboard.press('Escape');
+    await expect(garage).toBeHidden();
+  } finally {
+    pending.resolve();
+  }
+  await page.locator('#choose-car').click();
+  await expect(page.locator('#garage canvas')).toHaveCSS('opacity', '1', {
+    timeout: 15_000,
+  });
+});
+
+test('отсчёт начинается после перехода с экрана подготовки', async ({
+  page,
+}) => {
+  const pending = deferredSignal();
+  const requested = deferredSignal();
+  await page.route('**/assets/textures/bay.env', async (route) => {
+    requested.resolve();
+    await pending.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto('/');
+    await expect(page.locator('#menu-car canvas')).toHaveCSS('opacity', '1');
+    const firstFrame = await page
+      .locator('#time-trial')
+      .evaluate(async (button: HTMLButtonElement) => {
+        button.click();
+        await new Promise<number>(requestAnimationFrame);
+        return {
+          covered: !!document
+            .elementFromPoint(innerWidth / 2, innerHeight / 2)
+            ?.closest('#drive-transition'),
+          preview: !!document.querySelector('#menu-car[data-rendered]'),
+        };
+      });
+    expect(firstFrame).toEqual({ covered: true, preview: true });
+    await requested.promise;
+    await expect(page.locator('#drive-transition')).toBeVisible();
+    await expect(page.locator('#transition-mode')).toHaveText('Заезд на время');
+    await expect(page.locator('#transition-status')).toHaveText(
+      'Bay Circuit · Подготовка трассы'
+    );
+    await expect(page.locator('#drive-canvas')).toBeHidden();
+    await expect(page.locator('#main-menu')).toBeVisible();
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 15_000 });
+  await expect(page.locator('#drive-transition')).toBeHidden();
+  await expect(page.locator('#race-message')).toHaveText('3');
+});
+
+test('задержка GLB не открывает заезд с временной машиной и не расходует отсчёт', async ({
+  page,
+}) => {
+  const pending = deferredSignal();
+  const requested = deferredSignal();
+  await page.route('**/assets/vehicles/mx5/*.glb', async (route) => {
+    requested.resolve();
+    await pending.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto('/');
+    await page.locator('#time-trial').press('Enter');
+    await requested.promise;
+    await expect(page.locator('#free-drive')).toHaveAttribute(
+      'data-loading',
+      ''
+    );
+    // Cross the old 1200 ms substitution deadline while the model is blocked.
+    await page.waitForTimeout(1800);
+    await expect(page.locator('#drive-transition')).toBeVisible();
+    await expect(page.locator('#drive-canvas')).toBeHidden();
+    await expect(page.locator('#race-message')).not.toHaveText('3');
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 15_000 });
+  await expect(page.locator('#race-message')).toHaveText('3');
+});
+
+test('при отказе всех GLB заезд возвращает в меню с ошибкой модели', async ({
+  page,
+}) => {
+  await page.route('**/assets/vehicles/mx5/*.glb', (route) =>
+    route.fulfill({ status: 404 })
+  );
+  await page.goto('/');
+  await page.locator('#time-trial').press('Enter');
+  await expect(page.locator('#drive-error')).toContainText(
+    'модель автомобиля',
+    { timeout: 15_000 }
+  );
+  await expect(page.locator('#drive-transition')).toBeHidden();
+  await expect(page.locator('#time-trial')).toBeEnabled();
+});
+
 test('предпросмотр остаётся доступен при ошибке карты освещения', async ({
   page,
 }) => {
@@ -19,7 +145,7 @@ test('предпросмотр остаётся доступен при ошиб
     return route.fulfill({ status: 404 });
   });
   await page.goto('/');
-  await expect(page.locator('#menu-car')).toHaveAttribute(
+  await expect(page.locator('#menu-car canvas')).toHaveAttribute(
     'aria-busy',
     'false',
     { timeout: 15000 }
@@ -49,7 +175,10 @@ test('гараж загружает ближайший доступный LOD и
       : route.continue();
   });
   await page.goto('/');
-  await expect(page.locator('#menu-car')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#menu-car canvas')).toHaveAttribute(
+    'aria-busy',
+    'false'
+  );
   await page.locator('#choose-car').click();
   await page.locator('#garage-tabs [value="shop"]').click();
   const preview = page.locator('#garage canvas');
@@ -211,7 +340,10 @@ test('настройки сохраняются, каналы звука и ма
   await expect(page.getByRole('radio', { name: 'Низкая' })).toBeChecked();
   await page.locator('#render-scale').fill('70');
   await page.locator('#brightness').fill('50');
-  await expect(page.locator('#drive-canvas')).toHaveCSS('filter', 'brightness(0.5)');
+  await expect(page.locator('#drive-canvas')).toHaveCSS(
+    'filter',
+    'brightness(0.5)'
+  );
   await expect(page.locator('#preferences')).toHaveCSS('filter', 'none');
   await expect.poll(width).toBe(630);
   await page.getByRole('radio', { name: 'Высокая' }).check();

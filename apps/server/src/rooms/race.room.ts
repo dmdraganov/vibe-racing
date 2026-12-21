@@ -30,6 +30,7 @@ import {
 } from '@game/core';
 import {
   raceMessages,
+  isVehicleReadyRevision,
   raceNetwork,
   readGarageRequest,
   RacePlayerState,
@@ -46,7 +47,7 @@ import {
   ProfileSession,
   type RaceAuth,
 } from './race-profiles.ts';
-import { publishRace, startGrid } from './race-snapshot.ts';
+import { PendingGrid, publishRace, startGrid } from './race-snapshot.ts';
 import { RaceSettlements } from './race-settlements.ts';
 
 const config = defaultRace.track;
@@ -106,6 +107,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     }
   });
   private profileEvent: RaceProfileEvent | null = null;
+  private pendingGrid?: PendingGrid;
   private accruedMs = 0;
   protected readonly weatherRandom = Math.random;
 
@@ -118,6 +120,18 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     this.onMessage(raceMessages.input, (client, value: unknown) =>
       this.receiveInput(client.sessionId, value)
     );
+    this.onMessage(raceMessages.ready, (client, value: unknown) => {
+      const session = this.drivers.get(client.sessionId);
+      if (
+        !session ||
+        session.player.vehicleReady ||
+        !isVehicleReadyRevision(value) ||
+        session.player.revision !== value
+      )
+        return;
+      session.player.vehicleReady = true;
+      this.publish();
+    });
     this.onMessage(raceMessages.start, (client, value: unknown) => {
       if (value == null) this.requestStart(client.sessionId);
     });
@@ -355,6 +369,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
           session.drive = next;
           session.player.vehicleId = vehicleId;
           session.player.setup = setup;
+          session.player.vehicleReady = false;
           session.input.clear();
         }
       }
@@ -370,10 +385,39 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   }
 
   private requestStart(id: string) {
-    if (id !== this.state.hostId || this.race.phase !== 'free-drive') return;
+    if (
+      this.pendingGrid ||
+      id !== this.state.hostId ||
+      this.race.phase !== 'free-drive'
+    )
+      return;
     const entrants = startGrid(this.race, this.drivers, id);
     if (!entrants.length) return;
-    const grid = this.race.start(entrants);
+    this.pendingGrid = new PendingGrid(
+      id,
+      entrants,
+      performance.now() + settings.gridWaitSeconds * 1000
+    );
+    this.publish();
+  }
+
+  private checkGrid() {
+    if (!this.pendingGrid) return;
+    const result = this.pendingGrid.check(
+      this.race,
+      this.drivers,
+      this.state.hostId,
+      performance.now()
+    );
+    if (result.status === 'waiting') {
+      this.state.gridReady = result.ready;
+      this.state.gridSize = result.size;
+      return;
+    }
+    this.pendingGrid = undefined;
+    this.state.gridSize = this.state.gridReady = 0;
+    if (result.status === 'cancelled') return;
+    const grid = this.race.start(result.entrants);
     if (!grid) return;
     this.state.raceId++;
     const participants = new Map<
@@ -396,13 +440,13 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
         nightAtStart: false,
       };
     }
-    this.publish();
   }
 
   private requestReset(id: string) {
     const session = this.drivers.get(id);
     if (
       !session ||
+      !session.player.vehicleReady ||
       session.changing ||
       this.state.tick - session.lastReset < tickRate / 5
     )
@@ -496,6 +540,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
     const session = this.drivers.get(id);
     if (
       !session ||
+      !session.player.vehicleReady ||
       session.changing ||
       (session.participant && this.race.stateOf(id)?.phase !== 'racing')
     )
@@ -561,7 +606,11 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
       tickRate
     );
     for (const session of this.drivers.values()) {
-      if (!session.participant && !session.changing)
+      if (
+        !session.participant &&
+        !session.changing &&
+        session.player.vehicleReady
+      )
         this.driveStep(session, grip);
     }
     this.race.step((id) => {
@@ -590,6 +639,7 @@ export class RaceRoom extends Room<{ state: RaceRoomSnapshot }> {
   }
 
   private publish() {
+    this.checkGrid();
     publishRace(this.state, this.race, this.drivers);
   }
 }

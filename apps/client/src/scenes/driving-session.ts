@@ -8,6 +8,7 @@ import {
 import {
   buildRoadWorld,
   createFreeDrive,
+  preparePhysics,
   type FreeDrive,
   type RoadWorld,
   type tuneVehicle,
@@ -23,8 +24,14 @@ import { preferencesDialog } from '../ui/preferences.ts';
 import { bindDrivingDisplay } from './driving-display.ts';
 
 const track = defaultRace.track;
+let world: RoadWorld | undefined;
 export function drivingWorld() {
-  return buildRoadWorld(defaultRace.world, track);
+  return (world ??= buildRoadWorld(defaultRace.world, track));
+}
+
+export async function warmDriving() {
+  await preparePhysics();
+  drivingWorld();
 }
 
 export function prepareDrive(
@@ -48,6 +55,7 @@ export function drivingSession(
   vehicleId: VehicleId,
   drive: FreeDrive,
   audio: AudioContext | undefined,
+  onStartupError: (message: string) => void,
   color?: number
 ) {
   const events = new AbortController();
@@ -62,7 +70,16 @@ export function drivingSession(
     nitro.max = settings.nitro.capacity;
     const model = playableVehicles[vehicleId];
     const hud = createRaceHud(screen, world, model.name);
-    const render = createDrivingScene(canvas, world, vehicleId, color);
+    const render = createDrivingScene(
+      canvas,
+      world,
+      vehicleId,
+      () =>
+        onStartupError(
+          'Не удалось загрузить модель автомобиля. Повторите попытку.'
+        ),
+      color
+    );
     const { engine, scene } = render;
     signal.addEventListener('abort', () => releaseScene(scene), { once: true });
     const camera = createChaseCamera(
@@ -70,7 +87,16 @@ export function drivingSession(
       (...args) => drive.castBarrierRay(...args),
       model.physics.topSpeed
     );
-    const draw = bindDrivingDisplay(engine, scene, signal, render.playerReady);
+    const draw = bindDrivingDisplay(
+      engine,
+      scene,
+      signal,
+      render.firstFrameReady,
+      () =>
+        onStartupError(
+          'Не удалось подготовить игровой кадр. Повторите попытку.'
+        )
+    );
     const sound = drivingAudio(audio, signal);
     const map = createMinimap(required(screen, '#minimap', 'canvas'), world);
     const viewport = { width: canvas.clientWidth, height: canvas.clientHeight };

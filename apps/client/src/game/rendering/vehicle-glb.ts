@@ -10,6 +10,7 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import type { SceneDetail } from './detail.ts';
 import { createVehicleLods, vehicleLodPath } from './vehicle-lods.ts';
 import { createVehicleMaterials } from './vehicle-materials.ts';
+import { forgetVehicleBytes, vehicleBytes } from './vehicle-bytes.ts';
 
 function instantiate(asset: AssetContainer, car: TransformNode, level: number) {
   const root = new TransformNode(`${car.name} LOD${level}`, car.getScene());
@@ -95,8 +96,14 @@ export function createVehicleLoader(
   function load(path: string, level: number) {
     let pending = cache.get(path);
     if (!pending) {
-      pending = LoadAssetContainerAsync(path, scene)
+      pending = vehicleBytes(path)
+        .then((bytes) =>
+          scene.isDisposed
+            ? null
+            : LoadAssetContainerAsync(bytes, scene, { pluginExtension: '.glb' })
+        )
         .then((asset) => {
+          if (!asset) return null;
           if (scene.isDisposed) {
             asset.dispose();
             return null;
@@ -117,6 +124,7 @@ export function createVehicleLoader(
         })
         .catch(() => {
           cache.delete(path);
+          forgetVehicleBytes(path);
           if (!scene.isDisposed)
             console.warn('Не удалось загрузить модель', path);
           return null;
@@ -141,6 +149,8 @@ export function createVehicleLoader(
     function show(level: ReturnType<typeof instantiate> | null) {
       if (!level) return ready(false);
       if (current === level) return;
+      // The first model compiles during hidden draws. Keep an existing LOD
+      // visible until its replacement can render.
       if (current && !level.ready()) return;
       const first = !current;
       current?.root.setEnabled(false);

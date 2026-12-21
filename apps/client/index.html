@@ -4,22 +4,34 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Afterlight: Street Racing</title>
+    <link rel="preload" as="image" href="/assets/textures/bay-expressway.svg" />
+    <meta name="theme-color" content="#161a29" />
+    <style>
+      html {
+        background: #161a29;
+      }
+    </style>
   </head>
   <body>
     <main>
       <section id="main-menu" class="main-menu">
         <div class="bay-art" aria-hidden="true"></div>
         <header class="menu-top">
-          <h1>AFTERLIGHT <span>STREET RACING</span></h1>
+          <h1 class="game-logo">AFTERLIGHT <span>STREET RACING</span></h1>
         </header>
         <div class="hero">
           <div class="wordmark" aria-hidden="true">AFTERLIGHT</div>
-          <canvas id="menu-car" aria-hidden="true"></canvas>
+          <div id="menu-car" class="car-preview">
+            <canvas aria-hidden="true"></canvas>
+            <span class="car-preview-status" role="status"></span>
+          </div>
         </div>
         <div class="menu-garage">
           <button id="choose-car" type="button" aria-haspopup="dialog">
-            <strong id="selected-car"></strong> <span>Гараж ↗</span>
+            <strong id="selected-car">Mazda MX-5 ND</strong>
+            <span>Гараж ↗</span>
           </button>
+          <span id="garage-opening" role="status" hidden></span>
           <section
             id="local-profile"
             class="profile-strip"
@@ -93,6 +105,18 @@
           снова.
         </p>
       </section>
+      <section id="drive-transition" aria-labelledby="transition-mode" hidden>
+        <div class="game-logo">AFTERLIGHT <span>STREET RACING</span></div>
+        <div>
+          <h2 id="transition-mode"></h2>
+          <div class="transition-footer">
+            <p role="status" id="transition-status"></p>
+            <div class="transition-loader" aria-hidden="true">
+              Загрузка <i></i><i></i><i></i>
+            </div>
+          </div>
+        </div>
+      </section>
       <dialog id="garage" aria-labelledby="garage-title">
         <form method="dialog">
           <header>
@@ -107,9 +131,13 @@
             </div>
             <div class="garage-showroom">
               <div id="garage-options" role="group" aria-label="Автопарк"></div>
-              <div class="garage-stage">
+              <div class="garage-stage car-preview">
                 <canvas aria-label="Предпросмотр автомобиля"></canvas>
-                <span id="preview-message"></span>
+                <span
+                  id="preview-message"
+                  class="car-preview-status"
+                  role="status"
+                ></span>
               </div>
             </div>
             <div id="garage-upgrades" role="group" aria-label="Улучшения"></div>

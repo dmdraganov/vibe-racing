@@ -436,7 +436,7 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
     id: string,
     color: number,
     vehicleId: VehicleId,
-    ready?: () => void
+    ready?: (loaded: boolean) => void
   ): TransformNode => {
     const config = playableVehicles[vehicleId];
     const car = new TransformNode(id, scene);
@@ -447,33 +447,19 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
     contact.scaling.set(widthScale, 1, lengthScale);
     if ('model' in config) {
       contact.setEnabled(false);
-      let fallback: { root: TransformNode; animate: Animate } | undefined;
       const animate = load(
         car,
         config.model,
         (loaded) => {
-          if (loaded && fallback) {
-            fallback.root.dispose();
-            fallback = undefined;
-            return;
-          }
-          if (!loaded) {
-            const root = new TransformNode('temporary coupe', scene);
-            root.parent = car;
-            fallback = { root, animate: addCoupe('gtr', root) };
-          }
-          contact.setEnabled(true);
-          ready?.();
+          contact.setEnabled(loaded);
+          ready?.(loaded);
         },
         ready !== undefined
       );
-      movingParts.set(car, (travel, brake, turn) => {
-        animate(travel, brake, turn);
-        fallback?.animate(travel, brake, turn);
-      });
+      movingParts.set(car, animate);
     } else {
       movingParts.set(car, addCoupe(config.id, car));
-      ready?.();
+      ready?.(true);
     }
     return car;
 

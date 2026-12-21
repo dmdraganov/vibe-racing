@@ -14,6 +14,7 @@ export {
 export {
   isInputPacket,
   raceMessages,
+  isVehicleReadyRevision,
   raceNetwork,
   readRaceJoin,
   validPlayerName,

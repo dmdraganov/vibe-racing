@@ -5,7 +5,6 @@ import {
 } from '@game/content';
 import { loadLocalProfile, saveLocalGarage } from '../profiles/local.ts';
 import { required } from '../ui/dom.ts';
-import { openGarage } from '../ui/garage.ts';
 import { refreshLocalProfile } from '../ui/profile.ts';
 import { soloSaves } from './solo-saves.ts';
 
@@ -18,37 +17,55 @@ const errors = {
 
 export function bindLocalGarage(
   onSelect: (id: VehicleId) => void,
-  canOpen: () => boolean
+  menuVisit: () => number | undefined,
+  onOpen: () => void,
+  onClose: () => void
 ) {
   const open = required(document, '#choose-car', 'button');
   const label = required(document, '#selected-car');
+  const status = required(document, '#garage-opening');
   let selected: VehicleId = defaultVehicleId;
   label.textContent = playableVehicles[selected].name;
   open.addEventListener('click', async () => {
-    open.disabled = true;
-    await soloSaves.finish();
-    const profile = await loadLocalProfile();
-    // A different launch may have started while storage was being read.
-    if (!canOpen()) return;
-    open.disabled = false;
-    openGarage(
-      profile,
-      selected,
-      async (command) => {
-        const result = await soloSaves.afterPending(() =>
-          saveLocalGarage(command)
-        );
-        if (typeof result === 'string') return errors[result];
-        refreshLocalProfile();
-        return result.profile;
-      },
-      (id) => {
-        selected = id;
-        label.textContent = playableVehicles[id].name;
-        onSelect(id);
-      },
-      'Одиночная игра'
-    );
+    const visit = menuVisit();
+    if (open.getAttribute('aria-busy') === 'true' || visit === undefined)
+      return;
+    open.setAttribute('aria-busy', 'true');
+    status.hidden = false;
+    status.textContent = 'Открываем гараж…';
+    try {
+      const [{ openGarage }, profile] = await Promise.all([
+        import('../ui/garage.ts'),
+        soloSaves.finish().then(() => loadLocalProfile()),
+      ]);
+      if (menuVisit() !== visit) return;
+      openGarage(
+        profile,
+        selected,
+        async (command) => {
+          const result = await soloSaves.afterPending(() =>
+            saveLocalGarage(command)
+          );
+          if (typeof result === 'string') return errors[result];
+          refreshLocalProfile();
+          return result.profile;
+        },
+        (id) => {
+          selected = id;
+          label.textContent = playableVehicles[id].name;
+          onSelect(id);
+        },
+        'Одиночная игра',
+        onClose
+      );
+      onOpen();
+      status.hidden = true;
+    } catch {
+      status.textContent = 'Не удалось открыть гараж. Повторите попытку.';
+    } finally {
+      open.removeAttribute('aria-busy');
+      if (menuVisit() !== visit) status.hidden = true;
+    }
   });
   return () => selected;
 }

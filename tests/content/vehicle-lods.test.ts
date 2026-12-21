@@ -71,7 +71,7 @@ test('после сбоя нужный LOD заменяет дальний бе�
   expect(visible).toEqual([3, 0]);
 });
 
-test('после полного отказа загрузки временную машину сменяет нужный LOD', async () => {
+test('полный отказ загрузки сообщает об ошибке, повтор возвращает нужный LOD', async () => {
   let time = 0;
   const visible: (number | null)[] = [];
   const select = createVehicleLods<{ level: number }>(

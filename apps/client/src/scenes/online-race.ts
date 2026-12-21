@@ -50,7 +50,9 @@ export async function showOnlineRace(
   room: RaceConnection,
   vehicleId: VehicleId,
   onExit: (message?: string) => void,
-  audio: AudioContext | undefined
+  audio: AudioContext | undefined,
+  onReady: () => void,
+  onChangingCar: () => void
 ) {
   const circuit = drivingWorld();
   const vehicle = playableVehicles[vehicleId];
@@ -71,6 +73,7 @@ export async function showOnlineRace(
     vehicleId,
     drive,
     audio,
+    exit,
     room.state.players?.get(localId)?.color
   );
   const {
@@ -121,6 +124,8 @@ export async function showOnlineRace(
   let lastMotion = performance.now();
   let connected = true;
   let keyboardEnabled = false;
+  let presented = false;
+  let confirmedRevision = -1;
   let focused = document.hasFocus() && !document.hidden;
   let roster = '';
   let shownRace = 0;
@@ -175,8 +180,7 @@ export async function showOnlineRace(
     },
     (next, { id, setup: nextSetup }, tuned) => {
       if (vehicleId !== id) {
-        car.dispose();
-        car = render.createCar(localId, local()!.color, id);
+        car = render.replaceCar(id, local()!.color);
       }
       vehicleId = id;
       setup = nextSetup;
@@ -222,7 +226,13 @@ export async function showOnlineRace(
   );
 
   function syncKeyboard() {
-    const enabled = focused && canDrive() && !menu.open && !results.open;
+    const enabled =
+      presented &&
+      vehicleSync.ready &&
+      focused &&
+      canDrive() &&
+      !menu.open &&
+      !results.open;
     if (enabled === keyboardEnabled) return;
     keyboardEnabled = enabled;
     keyboard.setEnabled(enabled);
@@ -254,6 +264,13 @@ export async function showOnlineRace(
       syncKeyboard();
       return;
     }
+    if (
+      presented &&
+      (player.vehicleId !== vehicleId || player.setup !== setup)
+    ) {
+      presented = false;
+      onChangingCar();
+    }
     abandon.hidden =
       player.status !== 'countdown' && player.status !== 'racing';
     garageButton.hidden = player.status !== 'free-drive' || !garage.profile;
@@ -264,6 +281,7 @@ export async function showOnlineRace(
       const roles = [];
       if (id === state.hostId) roles.push('хост');
       if (id === localId) roles.push('вы');
+      if (id !== localId && !other.vehicleReady) roles.push('загрузка');
       names.push(
         roles.length ? `${other.name} (${roles.join(', ')})` : other.name
       );
@@ -318,7 +336,7 @@ export async function showOnlineRace(
         })
       );
     }
-    if (player.status === 'results') showResults(state);
+    if (presented && player.status === 'results') showResults(state);
     else
       outcome =
         player.status === 'waiting'
@@ -422,22 +440,25 @@ export async function showOnlineRace(
       environment.hour,
       stationPrompt()
     );
-    sound?.update(
-      snapshot,
-      keyboard.input.throttle,
-      impact,
-      environment,
-      state,
-      outcome,
-      !focused || menu.open
-    );
+    if (presented)
+      sound?.update(
+        snapshot,
+        keyboard.input.throttle,
+        impact,
+        environment,
+        state,
+        outcome,
+        !focused || menu.open
+      );
     render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
     const rank = local()?.position ?? 0;
     position.hidden = state.phase !== 'racing' || !rank;
     const rankText = `${rank}/${room.state.racerCount}`;
     writeText(place, rankText);
     let message = '';
-    if (local()?.status === 'waiting') {
+    if (room.state.gridSize) {
+      message = `Ожидание игроков: ${room.state.gridReady}/${room.state.gridSize}`;
+    } else if (local()?.status === 'waiting') {
       message = `${local()?.evacuated ? 'Эвакуация (DNF)' : 'Финиш'}. Ждём остальных ${Math.ceil(room.state.remainingSeconds)} с`;
     } else if (state.phase === 'racing') {
       message = `До конца заезда ${Math.ceil(room.state.remainingSeconds)} с`;
@@ -473,8 +494,25 @@ export async function showOnlineRace(
       ...markers,
     ]);
     render.sparks.update(dt);
-    if (!draw(now)) return;
+    if (!draw(now, presented, vehicleSync.ready)) return;
     lastRender = now;
+    const player = local();
+    if (
+      player &&
+      vehicleSync.ready &&
+      !player.vehicleReady &&
+      confirmedRevision !== player.revision
+    ) {
+      confirmedRevision = player.revision;
+      room.send(raceMessages.ready, player.revision);
+    }
+    if (!presented && player && vehicleSync.ready) {
+      presented = true;
+      onReady();
+      if (player.status === 'results') showResults(room.state);
+      else if (!menu.open && !garageDialog.open) canvas.focus();
+      syncKeyboard();
+    }
 
     if (!rivals.size) return;
     const projection = scene.getTransformMatrix();
@@ -501,7 +539,7 @@ export async function showOnlineRace(
   }
 
   function setMenu(open: boolean) {
-    if (results.open) return;
+    if (!presented || results.open) return;
     if (open && !menu.open) {
       const status = local()?.status;
       abandon.hidden = status !== 'countdown' && status !== 'racing';
@@ -555,7 +593,13 @@ export async function showOnlineRace(
   }
 
   function start() {
-    if (!vehicleSync.ready || menu.open || results.open || garageDialog.open)
+    if (
+      !presented ||
+      !vehicleSync.ready ||
+      menu.open ||
+      results.open ||
+      garageDialog.open
+    )
       return;
     const decision = stationDecision();
     if (!decision) return;
@@ -654,6 +698,5 @@ export async function showOnlineRace(
       () => new Promise((resolve) => room.ping(resolve))
     );
   }
-  canvas.focus();
   engine.runRenderLoop(frame);
 }

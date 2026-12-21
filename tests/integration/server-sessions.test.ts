@@ -1,13 +1,20 @@
 import { settings } from '@game/content';
 import { createProfile, idleDrivingInput } from '@game/core';
-import { raceMessages, RacePlayerState } from '@game/protocol';
+import {
+  isVehicleReadyRevision,
+  raceMessages,
+  RacePlayerState,
+} from '@game/protocol';
 import { expect, test } from 'vitest';
 import { DriverInput } from '../../apps/server/src/rooms/driver-input.ts';
 import {
   ProfileSession,
   profileSessions,
 } from '../../apps/server/src/rooms/race-profiles.ts';
-import { startGrid } from '../../apps/server/src/rooms/race-snapshot.ts';
+import {
+  PendingGrid,
+  startGrid,
+} from '../../apps/server/src/rooms/race-snapshot.ts';
 import { settleGarageWrite } from '../../apps/server/src/modules/players/garage-command.ts';
 
 test('один профиль занимает только одно место, запоздалый выход его не освобождает', async () => {
@@ -94,7 +101,23 @@ test('повтор запроса ремонта в памяти использ�
   ).toBe('conflict');
 });
 
-test('старт ждёт гараж у арки и не ждёт гараж вне зоны', () => {
+test('подтверждение готовности принимает только ревизию машины из снимка', () => {
+  for (const invalid of [
+    -1,
+    0.1,
+    2 ** 32,
+    NaN,
+    true,
+    '1',
+    null,
+    { revision: 1 },
+  ])
+    expect(isVehicleReadyRevision(invalid)).toBe(false);
+  expect(isVehicleReadyRevision(1)).toBe(true);
+  expect(new RacePlayerState().vehicleReady).toBe(false);
+});
+
+test('старт у арки ждёт готовности, учитывает выход и исключает поздний вход', () => {
   const race = {
     phase: 'free-drive',
     inStartZone: ({ x }: { x: number }) => x === 0,
@@ -111,7 +134,7 @@ test('старт ждёт гараж у арки и не ждёт гараж в�
       nitroActive: false,
     };
     return {
-      player: new RacePlayerState(),
+      player: new RacePlayerState({ vehicleReady: true }),
       changing,
       drive: { getState: () => pose },
     };
@@ -131,6 +154,40 @@ test('старт ждёт гараж у арки и не ждёт гараж в�
     'waiting',
   ]);
   expect(startGrid(race, drivers, 'outside')).toEqual([]);
+  const host = drivers.get('host')!;
+  host.player.vehicleReady = false;
+  expect(startGrid(race, drivers, 'host')).toEqual([]);
+  host.player.vehicleReady = true;
+  waiting.player.vehicleReady = false;
+  const pending = () =>
+    new PendingGrid('host', startGrid(race, drivers, 'host'), 30_000);
+  const grid = pending();
+  drivers.set('late', driver(false, 0));
+  expect(grid.check(race, drivers, 'host', 29_999)).toEqual({
+    status: 'waiting',
+    size: 3,
+    ready: 2,
+  });
+  const expired = grid.check(race, drivers, 'host', 30_000);
+  expect(
+    expired.status === 'start' && expired.entrants.map(({ id }) => id)
+  ).toEqual(['host', 'guest']);
+  drivers.delete('late');
+  drivers.delete('guest');
+  expect(pending().check(race, drivers, 'host', 30_000).status).toBe(
+    'cancelled'
+  );
+  expect(pending().check(race, drivers, 'waiting', 10).status).toBe(
+    'cancelled'
+  );
+  const disconnected = pending();
+  const both = pending();
+  waiting.player.vehicleReady = true;
+  expect(both.check(race, drivers, 'host', 1000).status).toBe('start');
+  drivers.delete('waiting');
+  expect(disconnected.check(race, drivers, 'host', 2000).status).toBe(
+    'cancelled'
+  );
 });
 
 test('ввод подтверждает шаги, сбрасывается по ревизии и при отпускании клавиш', () => {

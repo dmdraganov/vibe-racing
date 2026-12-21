@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { submitRoom } from './room.ts';
 
-test('Сборка: смена режимов, старт по коду и возврат в меню', async ({
+test('Сборка: гараж, смена режимов, старт по коду и возврат в меню', async ({
   page,
   context,
 }) => {
@@ -9,6 +9,18 @@ test('Сборка: смена режимов, старт по коду и во�
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
+  const garage = page.locator('#garage');
+  await page.locator('#choose-car').click();
+  await expect(garage).toBeVisible();
+  await expect(garage.locator('.garage-stage canvas')).toHaveCSS(
+    'opacity',
+    '1',
+    {
+      timeout: 20_000,
+    }
+  );
+  await page.keyboard.press('Escape');
+  await expect(garage).toBeHidden();
   await page.locator('#time-trial').click();
   await expect(page.locator('#race-message')).toHaveText('3', {
     timeout: 20_000,
@@ -43,5 +55,14 @@ test('Сборка: смена режимов, старт по коду и во�
   await expect(page.locator('#race-hud')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.locator('#pause-menu')).toBeVisible();
+  await page.locator('#exit-drive').click();
+  await page.locator('#choose-car').click();
+  await expect(garage.locator('.garage-stage canvas')).toHaveCSS(
+    'opacity',
+    '1',
+    {
+      timeout: 20_000,
+    }
+  );
   expect(errors).toEqual([]);
 });

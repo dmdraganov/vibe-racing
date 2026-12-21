@@ -130,20 +130,11 @@
 
 .garage-stage canvas {
   filter: var(--scene-brightness, none);
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   touch-action: none;
   cursor: grab;
 }
 
-#preview-message {
-  position: absolute;
-  inset: 1rem auto auto 1rem;
-}
-
-.garage-stage:has(#preview-message:empty)::after {
+.garage-stage[data-rendered]::after {
   content: '↔  Вращайте машину перетаскиванием';
   position: absolute;
   bottom: 0;

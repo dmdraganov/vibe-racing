@@ -10,16 +10,21 @@ export function lightScene(scene: Scene, room: 'studio' | 'garage' | 'bay') {
   processing.exposure = room === 'bay' ? 1.48 : 1.22;
   // Begin the shared lookup decode before a pending GLB can outlive its preview.
   GetEnvironmentBRDFTexture(scene);
-  scene.environmentTexture = new CubeTexture(
-    `/assets/textures/${room}.env`,
-    scene,
-    {
-      onError: () => {
-        if (scene.isDisposed) return;
-        // The direct lights are sufficient to keep driving without a probe.
-        scene.environmentTexture = null;
-        console.warn('Карта освещения недоступна', room);
-      },
-    }
-  );
+  const probe = new CubeTexture(`/assets/textures/${room}.env`, scene, {
+    onError: () => queueMicrotask(useDirectLight),
+  });
+  scene.environmentTexture = probe;
+  const timeout = setTimeout(() => {
+    if (!probe.isReady()) useDirectLight();
+  }, 3500);
+  scene.onDisposeObservable.addOnce(() => clearTimeout(timeout));
+
+  function useDirectLight() {
+    if (scene.isDisposed || scene.environmentTexture !== probe) return;
+    clearTimeout(timeout);
+    // Keep the frame consistent when the reflection probe is unavailable.
+    scene.environmentTexture = null;
+    probe.dispose();
+    console.warn('Карта освещения недоступна', room);
+  }
 }

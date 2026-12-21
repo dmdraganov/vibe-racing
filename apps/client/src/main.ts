@@ -2,9 +2,9 @@ import { openAudio } from './game/audio/driving-audio.ts';
 import { bindPreferences } from './ui/preferences.ts';
 import { bindLocalGarage } from './scenes/local-garage.ts';
 import { refreshLocalProfile, setProfileVehicle } from './ui/profile.ts';
-import { validPlayerName } from '@game/protocol';
 import { parseDriveScenario } from './dev-drive-scenario.ts';
 import { required } from './ui/dom.ts';
+import { bindCarPreview } from './ui/car-preview.ts';
 import type { RaceConnection } from './network/race.ts';
 import './style.css';
 import './menus.css';
@@ -15,6 +15,9 @@ const timeTrial = required(menu, '#time-trial', 'button');
 const errorMessage = required(menu, '#drive-error');
 const launchError = errorMessage.textContent;
 const drive = required(document, '#free-drive');
+const transition = required(document, '#drive-transition');
+const transitionMode = required(transition, '#transition-mode');
+const transitionStatus = required(transition, '#transition-status');
 const online = required(menu, '#online-form', 'form');
 const playerName = required(online, '#online-name', 'input');
 const joinCode = required(online, '#join-code', 'input');
@@ -34,37 +37,18 @@ const scenario =
   typeof requestedScenario === 'object' ? requestedScenario : undefined;
 if (typeof requestedScenario === 'string') console.warn(requestedScenario);
 bindPreferences();
-const canvas = required(menu, 'canvas', 'canvas');
-let preview:
-  | ReturnType<typeof import('./game/rendering/preview.ts').createPreview>
-  | undefined;
+const preview = bindCarPreview(required(menu, '#menu-car'), 'studio');
 let launching = false;
+let launchId = 0;
 const selectedVehicle = bindLocalGarage(
-  (id) => {
-    setProfileVehicle(id);
-    preview?.show(id);
-  },
-  () => !launching
+  setProfileVehicle,
+  () => (launching ? undefined : launchId),
+  () => preview.stop(),
+  () => {
+    if (!launching) preview.show(selectedVehicle());
+  }
 );
-async function updatePreview() {
-  if (menu.hidden) {
-    preview?.dispose();
-    preview = undefined;
-    return;
-  }
-  try {
-    const { createPreview } = await import('./game/rendering/preview.ts');
-    if (menu.hidden || preview) return;
-    canvas.hidden = false;
-    preview = createPreview(canvas);
-    preview.show(selectedVehicle());
-  } catch (error) {
-    // Keep navigation and settings available without WebGL.
-    console.warn('Предпросмотр автомобиля недоступен', error);
-    canvas.hidden = true;
-  }
-}
-if (!scenario) void updatePreview();
+if (!scenario) preview.show(selectedVehicle());
 setProfileVehicle(selectedVehicle());
 refreshLocalProfile();
 
@@ -74,26 +58,85 @@ try {
   // The form still works when browser storage is disabled.
 }
 
-function beginLaunch(button: HTMLButtonElement) {
+const loadSolo = () => import('./scenes/free-drive.ts');
+const loadOnline = () => import('./scenes/online-race.ts');
+let soloWarmed = false;
+function warmSolo() {
+  const connection = Reflect.get(navigator, 'connection');
+  if (
+    launching ||
+    soloWarmed ||
+    (connection &&
+      (connection.saveData || /2g/.test(connection.effectiveType))) ||
+    (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency < 4)
+  )
+    return;
+  soloWarmed = true;
+  const probe = document.createElement('link');
+  probe.rel = 'prefetch';
+  probe.href = '/assets/textures/bay.env';
+  document.head.append(probe);
+  void import('./scenes/driving-session.ts')
+    .then(({ warmDriving }) => warmDriving())
+    .catch(() => {
+      soloWarmed = false;
+    });
+}
+for (const button of [play, timeTrial]) {
+  button.addEventListener('pointerenter', warmSolo);
+  button.addEventListener('focus', warmSolo);
+}
+
+async function beginLaunch(
+  button: HTMLButtonElement,
+  mode: string,
+  status: string
+) {
+  const id = ++launchId;
   launching = true;
   const audio = openAudio();
   errorMessage.hidden = true;
   for (const control of buttons) control.disabled = true;
-  function showDrive() {
-    menu.hidden = true;
-    void updatePreview();
+  menu.inert = true;
+  transitionMode.textContent = mode;
+  transitionStatus.textContent = status;
+  transition.hidden = false;
+  // Give the browser a paint before tearing down WebGL and building the race.
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+  preview.stop();
+
+  function stageDrive() {
+    drive.dataset.loading = '';
+    drive.inert = true;
     drive.hidden = false;
   }
+  function showDrive() {
+    transition.hidden = true;
+    menu.hidden = true;
+    delete drive.dataset.loading;
+    drive.inert = false;
+  }
   function back() {
+    transition.hidden = true;
     void audio?.close();
     drive.hidden = true;
+    delete drive.dataset.loading;
+    drive.inert = false;
     menu.hidden = false;
-    void updatePreview();
+    menu.inert = false;
+    preview.show(selectedVehicle());
     for (const control of buttons) control.disabled = false;
     launching = false;
     button.focus();
   }
-  return { audio, showDrive, back };
+  function report(message: string) {
+    if (launching || launchId !== id) return;
+    errorMessage.textContent = message;
+    errorMessage.hidden = false;
+  }
+  return { audio, stageDrive, showDrive, back, report };
 }
 
 function showOnlineMessage(message = '') {
@@ -105,29 +148,30 @@ async function enterDrive(
   mode: 'practice' | 'time-trial',
   button: HTMLButtonElement
 ) {
-  const title = required(button, 'span');
-  const label = title.textContent;
-  const { audio, showDrive, back } = beginLaunch(button);
-  title.textContent = 'Загрузка…';
+  const { audio, stageDrive, showDrive, back, report } = await beginLaunch(
+    button,
+    mode === 'practice' ? 'Свободная езда' : 'Заезд на время',
+    mode === 'practice'
+      ? 'Afterlight Bay · Подготовка трассы'
+      : 'Bay Circuit · Подготовка трассы'
+  );
 
   function showMenu(message?: string) {
     back();
-    title.textContent = label;
-    if (message) {
-      errorMessage.textContent = message;
-      errorMessage.hidden = false;
-    }
+    if (message) report(message);
   }
 
   try {
-    const { showFreeDrive } = await import('./scenes/free-drive.ts');
-    showDrive();
+    const { showFreeDrive } = await loadSolo();
+    stageDrive();
     await showFreeDrive(
       drive,
       mode,
       selectedVehicle(),
       showMenu,
       audio,
+      showDrive,
+      report,
       scenario
     );
   } catch (error) {
@@ -148,17 +192,16 @@ online.addEventListener('submit', async (event) => {
   if (!(button instanceof HTMLButtonElement) || button.disabled) return;
   const name = playerName.value.trim();
   const code = button.id === 'join-room' ? joinCode.value.trim() : undefined;
-  if (!validPlayerName(name)) {
-    showOnlineMessage('Введите имя длиной от 1 до 16 символов.');
-    playerName.focus();
-    return;
-  }
   if (code !== undefined && !/^[\w-]{1,32}$/.test(code)) {
     showOnlineMessage('Введите код комнаты.');
     joinCode.focus();
     return;
   }
-  const { audio, showDrive, back } = beginLaunch(button);
+  const { audio, stageDrive, showDrive, back } = await beginLaunch(
+    button,
+    'Онлайн-заезд',
+    'Подключение к комнате…'
+  );
   showOnlineMessage('Подключение к комнате…');
   let room: RaceConnection | undefined;
   function leave(message?: string) {
@@ -166,8 +209,14 @@ online.addEventListener('submit', async (event) => {
     showOnlineMessage(message);
   }
   try {
-    const { connectToRace, raceConnectionError } =
+    const { connectToRace, raceConnectionError, validPlayerName } =
       await import('./network/race.ts');
+    if (!validPlayerName(name)) {
+      leave('Введите имя длиной от 1 до 16 символов.');
+      playerName.focus();
+      return;
+    }
+    const sceneModule = loadOnline().catch((error: unknown) => ({ error }));
     const vehicleId = selectedVehicle();
     try {
       room = await connectToRace(name, vehicleId, code);
@@ -175,15 +224,29 @@ online.addEventListener('submit', async (event) => {
       leave(raceConnectionError(error));
       return;
     }
-    const { showOnlineRace } = await import('./scenes/online-race.ts');
+    transitionStatus.textContent = 'Bay Circuit · Подготовка трассы';
+    const scene = await sceneModule;
+    if ('error' in scene) throw scene.error;
     try {
       localStorage.setItem('afterlight.playerName', name);
     } catch {
       // Storage is optional.
     }
     joinCode.value = room.roomId;
-    showDrive();
-    await showOnlineRace(drive, room, vehicleId, leave, audio);
+    stageDrive();
+    await scene.showOnlineRace(
+      drive,
+      room,
+      vehicleId,
+      leave,
+      audio,
+      showDrive,
+      () => {
+        transitionStatus.textContent = 'Подготовка автомобиля…';
+        transition.hidden = false;
+        stageDrive();
+      }
+    );
   } catch {
     leave(
       room

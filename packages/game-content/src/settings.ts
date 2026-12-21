@@ -80,7 +80,8 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 16,
+  contentVersion: 17,
+  gridWaitSeconds: 30,
   economy: {
     initialCredits: 3000,
     initialVehicle: defaultVehicleId,

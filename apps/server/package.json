@@ -16,11 +16,13 @@
     "@game/content": "*",
     "@game/core": "*",
     "@game/protocol": "*",
+    "compression": "^1.8.2",
     "drizzle-orm": "0.45.4",
     "express": "^5.1.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@types/compression": "^1.8.1",
     "@types/express": "^5.0.0",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "0.31.11"

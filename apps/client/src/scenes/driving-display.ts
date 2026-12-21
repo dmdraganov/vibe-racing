@@ -8,7 +8,8 @@ export function bindDrivingDisplay(
   engine: Engine,
   scene: Scene,
   signal: AbortSignal,
-  playerReady: () => boolean
+  firstFrameReady: () => boolean,
+  onStartupTimeout: () => void
 ) {
   const display = createDisplay(scene);
   const counter = document.createElement('span');
@@ -20,6 +21,18 @@ export function bindDrivingDisplay(
   let start = performance.now();
   let frames = 0;
   let started = false;
+  let nextWarmDraw = 0;
+  let startupTimer: ReturnType<typeof setTimeout> | undefined;
+  function watchStartup() {
+    clearTimeout(startupTimer);
+    if (!document.hidden && !started)
+      startupTimer = setTimeout(onStartupTimeout, 20_000);
+  }
+  document.addEventListener('visibilitychange', watchStartup, { signal });
+  signal.addEventListener('abort', () => clearTimeout(startupTimer), {
+    once: true,
+  });
+  watchStartup();
   function apply() {
     const { graphics, renderScale, showFps } = preferences;
     if (scale !== renderScale) {
@@ -51,17 +64,27 @@ export function bindDrivingDisplay(
   );
 
   // Only throttle scene draws. Input, prediction and the simulation keep running.
-  return function draw(now: number) {
-    if (!started) {
-      // Keep input and the road usable even if an asset request stalls.
-      if (now - start < 2000 && !playerReady()) return false;
-      started = true;
-      start = now;
+  return function draw(now: number, presented: boolean, synchronized = true) {
+    if (started && !presented) {
+      started = false;
+      watchStartup();
+    }
+    if (!started && (!synchronized || !firstFrameReady())) {
+      // Some shader and texture work is submitted by render itself. Keep
+      // warming the hidden scene without running it at full frame rate.
+      const wallTime = Date.now();
+      if (wallTime >= nextWarmDraw) {
+        nextWarmDraw = wallTime + 250;
+        scene.render();
+      }
+      return false;
     }
     if (now + 1 < next) return false;
     const interval = preferences.fpsLimit ? 1000 / preferences.fpsLimit : 0;
     next = (now - next >= interval ? now : next) + interval;
     scene.render();
+    if (!started) clearTimeout(startupTimer);
+    started = true;
     frames++;
     if (now - start >= 500) {
       if (!counter.hidden)

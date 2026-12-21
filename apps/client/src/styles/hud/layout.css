@@ -21,6 +21,12 @@
   overflow: hidden;
 }
 
+.free-drive[data-loading] {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+}
+
 #drive-canvas {
   filter: var(--scene-brightness, none);
   display: block;

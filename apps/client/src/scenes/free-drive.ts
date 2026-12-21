@@ -43,6 +43,8 @@ export async function showFreeDrive(
   selected: VehicleId,
   onExit: (message?: string) => void,
   audio: AudioContext | undefined,
+  onReady: () => void,
+  onSaveIssue: (message: string) => void,
   scenario?: DriveScenario
 ) {
   const unsaved = await saves.finish();
@@ -63,7 +65,17 @@ export async function showFreeDrive(
   const results = required(screen, '#race-results', 'dialog');
   const abandonButton = required(screen, '#abandon-race', 'button');
   const sim = await prepareDrive(circuit, tuned, hp);
-  const session = drivingSession(screen, circuit, vehicleId, sim, audio);
+  const session = drivingSession(
+    screen,
+    circuit,
+    vehicleId,
+    sim,
+    audio,
+    (message) => {
+      session.dispose();
+      onExit(message);
+    }
+  );
   const {
     canvas,
     nitro,
@@ -92,6 +104,7 @@ export async function showFreeDrive(
   let current = sim.getState();
   let previous = current;
   let paused = false;
+  let presented = false;
   let repairing = false;
   let evacuation: RoadPose | undefined;
   let snap = true;
@@ -123,9 +136,11 @@ export async function showFreeDrive(
     const gridPose = race.start(current);
     if (!gridPose) return;
     attempt = { eventId: eventId('solo') };
-    keyboard.setEnabled(true);
     syncPose(sim.place(gridPose, true));
-    canvas.focus();
+    if (presented) {
+      keyboard.setEnabled(true);
+      canvas.focus();
+    }
   }
 
   function continueDriving(restart = false) {
@@ -260,7 +275,7 @@ export async function showFreeDrive(
   }
 
   function setPaused(value: boolean) {
-    if (paused === value || race.phase === 'results') return;
+    if (!presented || paused === value || race.phase === 'results') return;
     paused = value;
     keyboard.setEnabled(!paused);
     if (paused) {
@@ -277,7 +292,7 @@ export async function showFreeDrive(
   function frame() {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
     let impact = 0;
-    if (!paused && !repairing && race.phase !== 'results') {
+    if (presented && !paused && !repairing && race.phase !== 'results') {
       accrued += dt;
       while (accrued >= tick) {
         environment = clock.step();
@@ -352,15 +367,16 @@ export async function showFreeDrive(
       paused || state.phase === 'results' ? 0 : dt,
       preview?.particles
     );
-    sound?.update(
-      snapshot,
-      keyboard.input.throttle,
-      impact,
-      environment,
-      state,
-      state.phase === 'results' ? state.result.status : undefined,
-      paused
-    );
+    if (presented)
+      sound?.update(
+        snapshot,
+        keyboard.input.throttle,
+        impact,
+        environment,
+        state,
+        state.phase === 'results' ? state.result.status : undefined,
+        paused
+      );
     render.showGate(state.phase === 'racing' ? state.nextGate : undefined);
     if (state.phase === 'results' && !results.open) {
       keyboard.setEnabled(false);
@@ -369,8 +385,21 @@ export async function showFreeDrive(
         required(results, '#results-title').textContent = 'Эвакуация (DNF)';
       }
     }
-    if (import.meta.env.DEV && window.skipReplayRender) return;
-    draw(performance.now());
+    if (presented && import.meta.env.DEV && window.skipReplayRender) return;
+    if (!draw(performance.now(), presented) || presented) return;
+    if (mode === 'time-trial' && race.phase === 'free-drive') {
+      // Prepare the grid only after the actual car rendered. Reveal the
+      // next frame at the grid before advancing any countdown ticks.
+      startRace();
+      return;
+    }
+    presented = true;
+    onReady();
+    if (document.hidden || !document.hasFocus()) setPaused(true);
+    else {
+      keyboard.setEnabled(true);
+      canvas.focus();
+    }
   }
 
   function exit() {
@@ -379,21 +408,24 @@ export async function showFreeDrive(
     if (state.phase === 'results') recordResult(state.result);
     session.dispose();
     results.close();
+    onExit();
     void saves.finish().then((saved) => {
       refreshLocalProfile();
-      onExit(
-        saved === 'unavailable'
-          ? 'Не удалось сохранить прогресс. Повторим при следующем запуске одиночной игры в этой вкладке.'
-          : saved
-            ? 'Данные профиля изменились. Проверьте результат.'
-            : undefined
-      );
+      if (saved === 'unavailable') {
+        onSaveIssue(
+          'Не удалось сохранить прогресс. Повторим при следующем запуске одиночной игры в этой вкладке.'
+        );
+      } else if (saved) {
+        onSaveIssue('Данные профиля изменились. Проверьте результат.');
+      }
     });
   }
 
   bindDrivingActions(screen, pauseMenu, results, signal, {
     menu: setPaused,
-    interact,
+    interact: () => {
+      if (presented) interact();
+    },
     abandon: abandonRace,
     resume: continueDriving,
     exit,
@@ -432,13 +464,6 @@ export async function showFreeDrive(
   else if (!profile) hud.notify('Профиль недоступен, выбрана базовая машина');
   else if (vehicleId !== selected)
     hud.notify(`Машина не куплена: ${vehicle.name}`);
-  if (mode === 'time-trial') startRace();
-  if (document.hidden || !document.hasFocus()) {
-    setPaused(true);
-  } else {
-    keyboard.setEnabled(true);
-    canvas.focus();
-  }
   if (import.meta.env.DEV)
     window.observeFreeDrive?.(
       () => sim.getState(),

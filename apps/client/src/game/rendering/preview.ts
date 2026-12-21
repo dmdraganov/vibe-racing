@@ -40,6 +40,7 @@ export function createPreview(
   let previous = 0;
   let dirty = true;
   let loaded = false;
+  let afterRender: (() => void) | undefined;
   const events = new AbortController();
   const { signal } = events;
   canvas.addEventListener(
@@ -77,18 +78,20 @@ export function createPreview(
     car.rotation.y = yaw + (transitionStart ? 0.32 * remaining ** 3 : 0);
     scene.render();
     dirty = transitionStart > 0 && remaining > 0;
-    canvas.setAttribute('aria-busy', 'false');
+    afterRender?.();
+    afterRender = undefined;
   });
   return {
-    show(id: VehicleId) {
-      canvas.setAttribute('aria-busy', 'true');
+    show(id: VehicleId, rendered: () => void, unavailable: () => void) {
+      afterRender = rendered;
       transitionStart =
         car && !matchMedia('(prefers-reduced-motion: reduce)').matches
           ? performance.now()
           : 0;
       car?.dispose();
       loaded = false;
-      car = build('preview', 0, id, () => {
+      car = build('preview', 0, id, (success) => {
+        if (!success) return unavailable();
         loaded = true;
         dirty = true;
       });

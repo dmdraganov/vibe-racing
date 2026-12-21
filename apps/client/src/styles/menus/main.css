@@ -45,7 +45,7 @@
   gap: 1rem;
 }
 
-.menu-top h1 {
+.game-logo {
   position: relative;
   margin: 0;
   padding-left: 1.48em;
@@ -53,7 +53,7 @@
   letter-spacing: -0.035em;
 }
 
-.menu-top h1::before {
+.game-logo::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0.14em;
@@ -62,7 +62,7 @@
   background: var(--sunset);
 }
 
-.menu-top h1 span {
+.game-logo span {
   display: block;
   font-size: 0.42em;
   letter-spacing: 0.29em;
@@ -108,9 +108,134 @@
   left: 50%;
   top: 24%;
   transform: translateX(-50%);
+  filter: var(--scene-brightness,) drop-shadow(0 10px 6px #100d20a6);
+}
+
+#menu-car canvas {
   cursor: grab;
   touch-action: pan-y;
-  filter: var(--scene-brightness,) drop-shadow(0 10px 6px #100d20a6);
+}
+
+.car-preview > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.car-preview:not([data-rendered]) > canvas {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.car-preview-status:not(:empty) {
+  position: absolute;
+  inset: auto auto 18% 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+  padding: 0.4rem 0.7rem;
+  border-left: 2px solid #ffc778;
+  background: #12121ed9;
+  font: italic 800 0.85rem var(--display, system-ui);
+  text-align: center;
+  pointer-events: none;
+}
+
+#drive-transition {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  align-content: space-between;
+  padding: clamp(1rem, 6vh, 5rem) 5vw;
+  color: var(--paper);
+  background:
+    linear-gradient(0deg, #0b0b19 1%, #100f23bd 21%, transparent 42%),
+    url('/assets/textures/bay-expressway.svg') 62% 50% / cover no-repeat,
+    linear-gradient(#212046, #ee6982 45%, #171427 65%);
+}
+
+#transition-mode {
+  margin: 0 0 0.22em;
+  font: italic 800 min(10vw, 13vh, 9rem)/1 var(--display);
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  text-shadow: 0 0.045em #161329;
+}
+
+.transition-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 2px solid #fff3e654;
+  padding-top: clamp(0.6rem, 2vh, 1.6rem);
+  font: 600 clamp(0.92rem, 1.45vw, 1.6rem) var(--display);
+}
+
+#transition-status {
+  margin: 0;
+}
+
+.transition-loader {
+  display: flex;
+  align-items: center;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.transition-loader i {
+  width: 0.48em;
+  height: 1.1em;
+  margin-left: 0.16em;
+  transform: skew(-22deg);
+  background: #ed518a;
+}
+
+.transition-loader i:first-child {
+  margin-left: 0.85em;
+  background: #ffc778;
+}
+
+.transition-loader i:nth-child(2) {
+  background: #ff866c;
+}
+
+@media (max-width: 30rem) {
+  .transition-loader {
+    font-size: 0;
+  }
+
+  .transition-loader i {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .transition-loader i {
+    animation: loading-stripe 1s ease-in-out infinite alternate;
+  }
+
+  .transition-loader i:nth-child(2) {
+    animation-delay: 150ms;
+  }
+
+  .transition-loader i:last-child {
+    animation-delay: 300ms;
+  }
+
+  .car-preview[data-rendered] > canvas {
+    transition: opacity 140ms ease-out;
+  }
+}
+
+@keyframes loading-stripe {
+  from {
+    opacity: 0.25;
+  }
 }
 
 .menu-garage {

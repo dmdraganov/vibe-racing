@@ -9,6 +9,8 @@ import {
   type RaceJoinOptions,
 } from '@game/protocol';
 
+export { validPlayerName } from '@game/protocol';
+
 const tokenKey = 'afterlight.profileToken';
 let temporaryToken: string | undefined;
 

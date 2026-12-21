@@ -1,4 +1,4 @@
-export { createWorld } from './physics/world.ts';
+export { createWorld, preparePhysics } from './physics/world.ts';
 export {
   settleGarage,
   repairDecision,

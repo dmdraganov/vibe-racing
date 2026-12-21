@@ -13,7 +13,7 @@ import {
   type GarageCommand,
   type PlayerProfile,
 } from '@game/core';
-import type { createPreview } from '../game/rendering/preview.ts';
+import { bindCarPreview } from './car-preview.ts';
 import { eventId as createEventId } from '../event-id.ts';
 import { required } from './dom.ts';
 
@@ -84,7 +84,8 @@ export function openGarage(
   selected: VehicleId,
   submit: Submit,
   onSelect: (id: VehicleId) => void,
-  mode: string
+  mode: string,
+  onClose?: () => void
 ) {
   const dialog = required(document, '#garage', 'dialog');
   if (dialog.open) return;
@@ -99,8 +100,7 @@ export function openGarage(
   const select = required(dialog, '[value="select"]', 'button');
   const status = required(dialog, '#garage-status');
   const options = required(dialog, '#garage-options');
-  const canvas = required(dialog, 'canvas', 'canvas');
-  const message = required(dialog, '#preview-message');
+  const preview = bindCarPreview(required(dialog, '.garage-stage'), 'garage');
   const balance = required(dialog, '#garage-balance');
   const name = required(dialog, '#garage-vehicle');
   const description = required(dialog, '#garage-description');
@@ -113,7 +113,6 @@ export function openGarage(
   let current = owned(selected) ? selected : defaultVehicleId;
   let tab = 'owned';
   let category: Upgrade = 'engine';
-  let preview: ReturnType<typeof createPreview> | undefined;
   required(dialog, '#garage-title').textContent = `Гараж (${mode})`;
   options.replaceChildren();
   tuning.replaceChildren();
@@ -213,7 +212,7 @@ export function openGarage(
   }
 
   function show(id: VehicleId) {
-    if (current !== id) preview?.show(id);
+    if (current !== id) preview.show(id);
     current = id;
     render();
   }
@@ -309,26 +308,13 @@ export function openGarage(
     },
     { signal }
   );
-  async function loadPreview() {
-    message.textContent = 'Загрузка модели…';
-    try {
-      const { createPreview } = await import('../game/rendering/preview.ts');
-      if (!dialog.open || signal.aborted) return;
-      preview = createPreview(canvas, 'garage');
-      preview.show(current);
-      message.textContent = '';
-    } catch (error) {
-      if (signal.aborted) return;
-      console.error(error);
-      message.textContent = 'Предпросмотр недоступен';
-    }
-  }
   dialog.addEventListener(
     'close',
     () => {
       events.abort();
-      preview?.dispose();
+      preview.stop();
       if (dialog.returnValue === 'select' && owned(current)) onSelect(current);
+      onClose?.();
     },
     { once: true }
   );
@@ -338,5 +324,5 @@ export function openGarage(
   dialog.showModal();
   buttons.get(current)?.focus({ preventScroll: true });
   dialog.scrollTop = 0;
-  void loadPreview();
+  preview.show(current);
 }

@@ -22,6 +22,7 @@ export function createDrivingScene(
   canvas: HTMLCanvasElement,
   world: RoadWorld,
   vehicleId: VehicleId,
+  onModelError: () => void,
   playerColor = 0
 ) {
   const { area } = world;
@@ -124,15 +125,26 @@ export function createDrivingScene(
     mesh.material = finish;
     mesh.isPickable = false;
     mesh.freezeWorldMatrix();
+    return mesh;
   }
 
   const halfWidth = area.roadWidth / 2;
+  let firstPavement: Mesh | undefined;
   for (const { road, side, closed } of world.edges) {
     const edge = side * (halfWidth - 0.85);
     strip('edge line', road, edge - 0.06, edge + 0.06, 0.01, stripe, closed);
   }
   for (const { road, route: axis, closed, openings } of world.roads) {
-    strip('asphalt ribbon', road, -halfWidth, halfWidth, 0, asphalt, closed);
+    const pavement = strip(
+      'asphalt ribbon',
+      road,
+      -halfWidth,
+      halfWidth,
+      0,
+      asphalt,
+      closed
+    );
+    firstPavement ??= pavement;
     for (let distance = 6; distance < axis.length - 4; distance += 10) {
       if (
         openings.some(
@@ -250,16 +262,34 @@ export function createDrivingScene(
   const sparks = createSparks(scene);
 
   let loaded = false;
-  const car = createCar(vehicleId, playerColor, vehicleId, () => {
-    loaded = true;
-  });
+  function localCar(id: VehicleId, color: number) {
+    loaded = false;
+    return createCar(id, color, id, (success) => {
+      if (!success) return onModelError();
+      loaded = true;
+    });
+  }
+  let car = localCar(vehicleId, playerColor);
   return {
     engine,
     scene,
-    car,
-    playerReady: () =>
-      car.isDisposed() ||
-      (loaded && car.getChildMeshes().every((mesh) => mesh.isReady(true))),
+    get car() {
+      return car;
+    },
+    replaceCar(id: VehicleId, color: number) {
+      car.dispose();
+      car = localCar(id, color);
+      return car;
+    },
+    firstFrameReady: () =>
+      scene.environmentTexture?.isReady() !== false &&
+      // The road uses the main light. Optional shadow passes can still
+      // compile when the road is drawn for the first time.
+      firstPavement?.isReady() !== false &&
+      loaded &&
+      car
+        .getChildMeshes()
+        .every((mesh) => !mesh.isEnabled() || mesh.isReady(true)),
     createCar,
     updateEnvironment,
     sparks,

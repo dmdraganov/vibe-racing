@@ -21,7 +21,7 @@ export function createVehicleLods<T extends object>(
   const pending = new Set<number>();
   const failures = new Map<number, { attempts: number; retryAt: number }>();
   let target = 0;
-  let fallbackVisible = false;
+  let failureReported = false;
 
   async function request(level: number): Promise<void> {
     pending.add(level);
@@ -42,10 +42,10 @@ export function createVehicleLods<T extends object>(
       attempts: attempts + 1,
       retryAt: delay === undefined ? Infinity : now() + delay,
     });
-    if (models.size || pending.size || fallbackVisible) return;
+    if (models.size || pending.size || failureReported) return;
     const next = fallbackOrder.find((index) => !failures.has(index));
     if (next !== undefined) return request(next);
-    fallbackVisible = true;
+    failureReported = true;
     show(null);
   }
 

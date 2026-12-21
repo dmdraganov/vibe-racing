@@ -4,6 +4,7 @@ import { isObject, isProfileToken } from './profile.ts';
 export const raceMessages = {
   input: 'input',
   start: 'startRace',
+  ready: 'vehicleReady',
   reset: 'resetCar',
   abandon: 'abandonRace',
   continue: 'continueDriving',
@@ -12,6 +13,8 @@ export const raceMessages = {
   garage: 'garage',
   garageState: 'garageState',
 } as const;
+
+export { isCounter as isVehicleReadyRevision };
 
 type InputBatch = [InputFrame, InputFrame];
 

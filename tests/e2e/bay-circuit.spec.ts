@@ -29,7 +29,8 @@ test.use({
     : { width: 800, height: 500 },
 });
 
-const title = 'MX-5 проходит два круга без игрового сервера и возвращается к старту';
+const title =
+  'MX-5 проходит два круга без игрового сервера и возвращается к старту';
 if (lighting) {
   for (const quality of qualities) {
     test(`${title} · ${quality}`, ({ page }, testInfo) =>
@@ -47,7 +48,7 @@ if (lighting) {
     profile.garage.mx5!.hp = 1;
     await seedGarage(page, profile);
     await page.locator('#time-trial').click();
-    await expect(page.locator('#drive-canvas')).toBeFocused({ timeout: 20000 });
+    await presentDrive(page);
     await advance(31);
     await expect(page.locator('#drive-hp')).toHaveText('1');
     await page.keyboard.down('ArrowUp');
@@ -143,6 +144,21 @@ async function installClock(page: Page, continuous: boolean) {
     );
 }
 
+async function presentDrive(page: Page) {
+  // Loading now waits for a rendered frame. Drive the frozen scheduler
+  // without advancing the simulation or consuming any of the countdown.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          window.advanceGameFrame('redraw');
+          return document.activeElement?.id;
+        }),
+      { timeout: 20_000, intervals: [50, 100, 150] }
+    )
+    .toBe('drive-canvas');
+}
+
 async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   // The standalone lighting reference still renders every frame. For the
   // screenshot suite render consecutive frames around each capture instead.
@@ -188,12 +204,16 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   if (quality) await prepareDrive(page, quality);
   else await page.goto('/');
   await page.getByRole('button', { name: 'Заезд на время' }).click();
-  await expect(page.locator('canvas[aria-label="Bay Circuit"]')).toBeFocused();
+  await presentDrive(page);
+  await expect(page.locator('#drive-canvas')).toHaveAttribute(
+    'aria-label',
+    'Bay Circuit'
+  );
   const clock = page.locator('#race-time');
   const message = page.locator('#race-message');
   const pause = page.getByRole('dialog', { name: 'Пауза' });
   const speed = page.locator('#drive-speed');
-  await advance(2);
+  await advance(1);
   await expect(message).toHaveText('3');
   await page.keyboard.down('ArrowUp');
   await advance(8);

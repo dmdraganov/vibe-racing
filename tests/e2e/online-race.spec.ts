@@ -333,6 +333,48 @@ test('двое получают одинаковые результаты дву
   );
 });
 
+test('общий отсчёт ждёт первый кадр гостя с загруженной GLB', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  const code = await joinRoom(page, 'Хост');
+  const guest = await newGuest(page);
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await guest.route('**/assets/vehicles/mx5/*.glb', async (route) => {
+    await blocked;
+    await route.continue();
+  });
+  try {
+    await guest.goto('/');
+    await submitRoom(guest, 'Гость', code);
+    await expect(page.locator('#room-players')).toContainText(
+      'Гость (загрузка)',
+      { timeout: 15_000 }
+    );
+    await page.bringToFront();
+    await roomControl(request, code)('hold');
+    await page.locator('#start-race').click();
+    await expect(page.locator('#room-message')).toHaveText(
+      'Ожидание игроков: 1/2'
+    );
+    await expect(guest.locator('#drive-transition')).toBeVisible();
+    await expect(page.locator('#race-hud')).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(guest.locator('#drive-transition')).toBeHidden({
+    timeout: 20_000,
+  });
+  for (const client of [page, guest]) {
+    await expect(client.locator('#race-message')).toHaveText('3');
+  }
+});
+
 test('частичный старт, поздний вход, лимит комнаты и смена хоста', async ({
   page,
 }) => {
