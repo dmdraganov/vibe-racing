@@ -92,7 +92,8 @@ export async function makeCircuitReplay(
       const turn = Math.abs(
         wrapAngle(sample(station + 24).rotation - sample(station).rotation)
       );
-      const limit = turn > 0.2 ? 17 : 26;
+      // The 30 m hairpin exceeds the wet grip at 17 m/s.
+      const limit = turn > 0.6 ? 14 : turn > 0.2 ? 17 : 26;
       const input: DrivingInput = {
         throttle: state.speed < limit,
         brake: state.speed > limit + 1,

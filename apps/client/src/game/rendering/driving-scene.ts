@@ -13,6 +13,7 @@ import { addBayEnvironment } from './bay-environment.ts';
 import { addServices } from './services.ts';
 import { roadSurface } from './bay-surfaces.ts';
 import { createEnvironment } from './environment.ts';
+import { createSparks } from '../effects/sparks.ts';
 import { SceneDetail } from './detail.ts';
 import type { LampPost } from './projected-shadows.ts';
 import { worldMaterial } from './world-materials.ts';
@@ -246,6 +247,8 @@ export function createDrivingScene(
     world.graph
   );
 
+  const sparks = createSparks(scene);
+
   let loaded = false;
   const car = createCar(vehicleId, playerColor, vehicleId, () => {
     loaded = true;
@@ -259,6 +262,7 @@ export function createDrivingScene(
       (loaded && car.getChildMeshes().every((mesh) => mesh.isReady(true))),
     createCar,
     updateEnvironment,
+    sparks,
     showGate(gate?: RaceGate) {
       gateMarker.setEnabled(gate !== undefined);
       if (!gate) return;

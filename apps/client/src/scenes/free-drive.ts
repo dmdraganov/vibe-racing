@@ -286,6 +286,8 @@ export async function showFreeDrive(
         if (!countingDown) {
           current = sim.step(keyboard.input, environment.grip);
           impact = Math.max(impact, sim.impactSpeed);
+          if (sim.contact)
+            render.sparks.emit(sim.contact, current.y, preferences.graphics);
         }
         // The race must see zero HP before evacuation restores the car.
         race.step(previous, current);
@@ -344,6 +346,10 @@ export async function showFreeDrive(
       paused || state.phase === 'results' ? 0 : dt,
       preferences.graphics,
       [pose],
+      preview?.particles
+    );
+    render.sparks.update(
+      paused || state.phase === 'results' ? 0 : dt,
       preview?.particles
     );
     sound?.update(

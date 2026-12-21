@@ -14,6 +14,7 @@ export const CarState = schema(
     cooldowns: t.string().default(''),
     velocityX: t.float32().default(0),
     velocityZ: t.float32().default(0),
+    yawRate: t.float32().default(0),
     steering: t.float64().default(0),
     nitro: t.float64().default(0),
     nitroActive: t.boolean().default(false),

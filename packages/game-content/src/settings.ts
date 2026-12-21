@@ -45,6 +45,19 @@ export interface EconomySettings {
 export interface PhysicsSettings {
   tickRate: number;
   gravity: number;
+  // Peak horizontal tyre acceleration at grip 1, m/s².
+  tireAcceleration: number;
+  // Tyre yaw response, 1/s, and its peak angular acceleration at grip 1, rad/s².
+  yawResponse: number;
+  yawAcceleration: number;
+  // Rate at which sliding tyres turn the car towards its velocity, 1/s.
+  selfAlignment: number;
+  barrierFriction: number;
+  barrierRestitution: number;
+  // Bodywork grinding along a barrier: base deceleration, m/s², and its growth
+  // with sliding speed, 1/s.
+  scrapeDrag: number;
+  scrapeDragRate: number;
 }
 
 interface WeatherProfile {
@@ -67,7 +80,7 @@ export interface EnvironmentSettings {
 }
 
 export const settings = {
-  contentVersion: 14,
+  contentVersion: 15,
   economy: {
     initialCredits: 3000,
     initialVehicle: defaultVehicleId,
@@ -92,7 +105,18 @@ export const settings = {
     },
   } satisfies EconomySettings,
   maxPlayers: 4,
-  physics: { tickRate: 60, gravity: -9.81 } satisfies PhysicsSettings,
+  physics: {
+    tickRate: 60,
+    gravity: -9.81,
+    tireAcceleration: 12,
+    yawResponse: 12,
+    yawAcceleration: 10,
+    selfAlignment: 1.2,
+    barrierFriction: 0.35,
+    barrierRestitution: 0.1,
+    scrapeDrag: 2,
+    scrapeDragRate: 0.2,
+  } satisfies PhysicsSettings,
   environment: {
     initialHour: 12,
     secondsPerHour: 60,

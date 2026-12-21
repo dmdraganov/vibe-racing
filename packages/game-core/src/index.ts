@@ -48,6 +48,7 @@ export { buildRoadWorld, type RoadWorld } from './tracks/road-world.ts';
 export { buildSprint } from './tracks/sprint.ts';
 export {
   createFreeDrive,
+  type BarrierContact,
   type DriveSnapshot,
   type DriveState,
   type FreeDrive,

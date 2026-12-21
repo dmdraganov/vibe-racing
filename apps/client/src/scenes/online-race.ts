@@ -359,6 +359,12 @@ export async function showOnlineRace(
       while (accrued >= 1 / tickRate) {
         prediction.step(keyboard.input);
         impact = Math.max(impact, drive.impactSpeed);
+        if (drive.contact)
+          render.sparks.emit(
+            drive.contact,
+            drive.getState().y,
+            preferences.graphics
+          );
         accrued -= 1 / tickRate;
       }
     } else {
@@ -382,20 +388,29 @@ export async function showOnlineRace(
     );
     camera.update(pose, dt, snap);
     const markers = [];
-    for (const [id, { car: model, path, color, braking, speed }] of rivals) {
+    for (const [id, rival] of rivals) {
+      const { car: model, path, color, braking, speed } = rival;
       const other = path.sample(now);
       const remote = room.state.players.get(id)?.car;
       if (!other || !remote) continue;
       if (other.x !== model.position.x || other.z !== model.position.z)
         lastMotion = now;
       updateRoadster(model, other, braking, remote.steering);
-      markers.push({
-        ...other,
-        color,
-        speed,
-        velocityX: remote.velocityX,
-        velocityZ: remote.velocityZ,
-      });
+      const { velocityX, velocityZ } = remote;
+      markers.push({ ...other, color, speed, velocityX, velocityZ });
+      const contact =
+        speed > 3 &&
+        drive.contactAt(
+          { ...other, velocityX, velocityZ },
+          playableVehicles[rival.vehicleId].physics
+        );
+      if (contact)
+        render.sparks.emit(
+          contact,
+          other.y,
+          preferences.graphics,
+          dt * tickRate
+        );
     }
     map.draw(pose, markers);
     const state = displayState();
@@ -457,6 +472,7 @@ export async function showOnlineRace(
       { ...snapshot, ...pose },
       ...markers,
     ]);
+    render.sparks.update(dt);
     if (!draw(now)) return;
     lastRender = now;
 
