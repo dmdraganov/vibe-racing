@@ -20,7 +20,7 @@
 | Mazda MX-5 ND | `node assets/vehicles/mx5/model.mjs` | [Mazda-MX5-ND.glb](vehicles/mx5/Mazda-MX5-ND.glb) |
 
 1. Измени `model.mjs` нужной машины или связанный исходник, например `brake.sculta`. Выполни соответствующую команду из таблицы. Проверь форму, материалы и привязки High Poly до сборки LOD.
-2. При изменении конструкции проверь зависимые генераторы. Например, профиль шины и спицы игровых колёс задаются в [wheels.mjs](vehicles/wheels.mjs), отделка — в [atlas.mjs](vehicles/atlas.mjs). Одной замены High Poly для таких изменений может быть недостаточно.
+2. Используй [единый реестр машин](vehicles/registry.mjs) для сборки и проверки LOD. При изменении конструкции проверь [колёса](vehicles/wheels.mjs) и [отделку](vehicles/atlas.mjs).
 3. Убедись, что оба High Poly актуальны. `npm run vehicles:lod` [собирает](vehicles/build-lods.mjs) из них **все восемь** `assets/vehicles/<id>/<id>-lod0.glb` … `<id>-lod3.glb` и запускает [проверку](vehicles/check-lods.mjs). Команда не запускает `model.mjs` и не обновляет клиент. Если изменился только генератор LOD, начни с этого шага.
 4. Для проверки уже собранных файлов выполни `node assets/vehicles/check-lods.mjs`. Проверь изменения по обеим машинам. Отдельно выполни [проверку GLB](../.agents/skills/game-assets/SKILL.md#проверка-файла) и визуальное сравнение. Для подключения MX-5 ND сначала согласуй замену поколения NA.
 
