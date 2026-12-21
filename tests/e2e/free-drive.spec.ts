@@ -2,9 +2,42 @@ import { expect, test } from '@playwright/test';
 import { playableVehicles, settings } from '@game/content';
 import { createProfile, recordKey } from '@game/core';
 import { chooseCar, seedGarage } from './garage.ts';
+import { collectRenderingErrors } from './rendering-errors.ts';
 
 test.use({
   viewport: { width: 900, height: 560 },
+});
+
+test('предпросмотр остаётся доступен при ошибке карты освещения', async ({
+  page,
+}) => {
+  const failed: string[] = [];
+  const errors = collectRenderingErrors(page);
+  await page.route(
+    (url) => url.pathname.startsWith('/game/'),
+    (route) => route.abort()
+  );
+  await page.route('**/assets/textures/*.env', (route) => {
+    failed.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/');
+  await expect(page.locator('#menu-car')).toHaveAttribute(
+    'aria-busy',
+    'false',
+    { timeout: 15000 }
+  );
+  await page.locator('#choose-car').click();
+  await expect(page.locator('#garage canvas')).toHaveAttribute(
+    'aria-busy',
+    'false',
+    { timeout: 15000 }
+  );
+  expect(failed).toEqual([
+    '/assets/textures/studio.env',
+    '/assets/textures/garage.env',
+  ]);
+  expect(errors).toEqual([]);
 });
 
 test('гараж загружает ближайший доступный LOD и повторно использует его', async ({
@@ -151,6 +184,7 @@ test('настройки сохраняются, каналы звука и ма
   page,
 }) => {
   test.setTimeout(60_000);
+  const errors = collectRenderingErrors(page);
   await page.route(
     (url) => url.pathname.startsWith('/game/'),
     (route) => route.abort()
@@ -228,6 +262,7 @@ test('настройки сохраняются, каналы звука и ма
   await page.getByText('Готово').click();
   await page.locator('#resume-drive').click();
   await expect.poll(level).toBeLessThan(0.0001);
+  expect(errors).toEqual([]);
 });
 
 test('старый профиль получает 100%, ручная графика и масштаб сохраняются независимо', async ({

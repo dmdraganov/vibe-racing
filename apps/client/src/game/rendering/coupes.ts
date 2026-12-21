@@ -52,7 +52,7 @@ export function cabin(
     coupes[id];
   const waist = 0.754 + belt;
   const roof = id === 'gtr' ? trim : paint;
-  const tint = 0x344961;
+  const tint = 0x172b38;
   // Each pair of adjacent stations shares its window and pillar edges.
   const profile = [
     [rear, waist - 0.05, 0.71],
@@ -123,8 +123,8 @@ export function cabin(
       [s * 0.86, waist + 0.09, front - 0.26],
       [0.102, 0.053, 0.077]
     );
-    trim.oval(
-      tint,
+    glass.oval(
+      0x455665,
       [s * 0.86, waist + 0.09, front - 0.32],
       [0.086, 0.04, 0.02]
     );

@@ -10,6 +10,7 @@ import {
 } from './circuit-replay.ts';
 import { prepareDrive, qualities, visualOnly } from './visual-run.ts';
 import { abortNextReceipt } from './profile-storage.ts';
+import { collectRenderingErrors } from './rendering-errors.ts';
 import type {} from '../../apps/client/src/scenes/drive-observer.ts';
 
 const lighting = process.env.E2E_LIGHTING === '1';
@@ -151,15 +152,7 @@ async function runCircuit(page: Page, testInfo: TestInfo, quality?: Quality) {
   const continuous = lighting && !visualOnly;
   test.setTimeout(continuous ? 1_800_000 : 240_000);
   const suffix = quality ? `-${quality}` : '';
-  const renderingErrors: string[] = [];
-  page.on('console', (message) => {
-    if (
-      message.type() === 'error' &&
-      /Unable to compile effect|SHADER ERROR/.test(message.text())
-    ) {
-      renderingErrors.push(message.text().slice(0, 200));
-    }
-  });
+  const renderingErrors = collectRenderingErrors(page);
   const replay = await makeCircuitReplay();
   const advance = await installClock(page, continuous);
   const runReplay = (inputs: DrivingInput[]) => {

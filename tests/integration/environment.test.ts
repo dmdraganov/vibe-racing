@@ -51,16 +51,14 @@ test('расписание выбирает только соседние сос
   for (const [from, initial] of grips.entries()) {
     const destinations = new Set<number>();
     for (const draw of [0, 0.5, 0.99, 1]) {
-      const schedule = createWeatherSchedule(config, tickRate, () => 0);
-      schedule.to = from;
-      advanceWeather(
-        schedule,
-        schedule.startTick + schedule.durationTicks,
+      const schedule = createWeatherSchedule(
         config,
         tickRate,
-        () => draw
+        () => draw,
+        from
       );
       destinations.add(schedule.to);
+      expect(environmentAt(0, schedule, config, tickRate).grip).toBe(initial);
       const at = (seconds: number) =>
         environmentAt(
           schedule.startTick + seconds * tickRate,

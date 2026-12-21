@@ -5,14 +5,17 @@ import type { Scene } from '@babylonjs/core/scene.js';
 export function releaseScene(scene: Scene) {
   const engine = scene.getEngine();
   engine.stopRenderLoop();
-  const deadline = performance.now() + 2000;
+  // Replays can advance the simulation clock by minutes during a GPU upload.
+  const deadline = Date.now() + 10000;
   function release() {
     const texture = scene.environmentBRDFTexture;
     if (
-      (scene.isLoading || (texture && !texture.isReady())) &&
-      performance.now() < deadline
+      (scene.isLoading ||
+        (texture && !texture.isReady()) ||
+        (scene.environmentTexture && !scene.environmentTexture.isReady())) &&
+      Date.now() < deadline
     ) {
-      requestAnimationFrame(release);
+      setTimeout(release, 32);
       return;
     }
     engine.dispose();

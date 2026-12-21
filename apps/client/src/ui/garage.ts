@@ -348,7 +348,7 @@ function openGarage(
     try {
       const { createPreview } = await import('../game/rendering/preview.ts');
       if (!dialog.open || signal.aborted) return;
-      preview = createPreview(canvas);
+      preview = createPreview(canvas, 'garage');
       preview.show(current);
       message.textContent = '';
     } catch (error) {

@@ -28,7 +28,8 @@ async function newGuest(host: Page) {
   await guest.addInitScript(() => {
     localStorage.setItem(
       'afterlight.preferences',
-      JSON.stringify({ quality: 'low' })
+      // Keep the HUD at native size while several software renderers share a CPU.
+      JSON.stringify({ quality: 'low', renderScale: 50 })
     );
   });
   return guest;
@@ -341,6 +342,10 @@ test('частичный старт, поздний вход, лимит ком�
   await joinRoom(racer, 'Гонщик', code);
   await joinRoom(spectator, 'Гость', code);
   await spectator.bringToFront();
+  // The roster is populated before the first draw. Projected names require
+  // the camera and the remote cars, so wait for them before timing movement.
+  await expect(spectator.locator('#online-nametags span:visible').first())
+    .toBeVisible({ timeout: 20_000 });
   const world = buildRoadWorld(
     content.worlds['afterlight-bay'],
     content.circuits['bay-circuit']
@@ -539,6 +544,8 @@ test('задержка сети, повторные входы и три зае�
   ]);
   for (const guest of [boris, vera, gleb])
     await joinRoom(guest.page, guest.name, code);
+  await expect(gleb.page.locator('#online-nametags span:visible').first())
+    .toBeVisible({ timeout: 20_000 });
 
   const clock = async (operation: string) => {
     const response = await request.post(`/game/__e2e/${code}/${operation}`);
@@ -571,6 +578,7 @@ test('задержка сети, повторные входы и три зае�
     .not.toBe(initialTop);
   await boris.page.keyboard.up('ArrowUp');
   await boris.page.keyboard.press('r');
+  await expect(boris.page.locator('#drive-speed')).toHaveText('0');
 
   await clock('hold');
   for (const [host, nextHost, ...rest] of [

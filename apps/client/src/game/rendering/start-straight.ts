@@ -3,6 +3,7 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import type { RoadWorld } from '@game/core';
 import type { PlaceBox, Finish } from './bay-environment.ts';
 import { surface } from './bay-surfaces.ts';
+import { worldMaterial } from './world-materials.ts';
 
 export function addStartStraight(
   scene: Scene,
@@ -12,8 +13,11 @@ export function addStartStraight(
 ) {
   const [x, , z] = world.gates.at(-1)!.position;
   const half = world.area.roadWidth / 2;
-  const steel = material('powder coat', '#283048', 0.15);
-  const alloy = material('aluminium', '#9da1af', 0.24);
+  const steel = worldMaterial(
+    material('powder coat', '#283048', 0.15),
+    'metal'
+  );
+  const alloy = worldMaterial(material('aluminium', '#9da1af', 0.24), 'metal');
   const white = material('enamel', '#fff2dd');
   const sunset = ['#ffc778', '#ff866c', '#ed518a'].map((color, index) => {
     const paint = material(`sunset ${index}`, color);

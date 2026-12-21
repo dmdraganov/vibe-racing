@@ -38,6 +38,7 @@ import { createSoloSaves } from './solo-saves.ts';
 import { createRaceHud, repairPrompt } from '../ui/hud/race-hud.ts';
 import { createMinimap } from '../ui/hud/minimap.ts';
 import { refreshLocalProfile, showSoloReward } from '../ui/profile.ts';
+import type { DriveScenario } from '../dev-drive-scenario.ts';
 import type {} from './drive-observer.ts';
 
 // getRandomValues is also available on LAN served over HTTP.
@@ -50,7 +51,8 @@ export async function showFreeDrive(
   mode: 'practice' | 'time-trial',
   selected: VehicleId,
   onExit: () => void,
-  audio: AudioContext | undefined
+  audio: AudioContext | undefined,
+  scenario?: DriveScenario
 ) {
   const profile = await loadLocalProfile();
   const vehicleId = profile?.ownedVehicles.includes(selected)
@@ -120,14 +122,30 @@ export async function showFreeDrive(
   const { tickRate } = settings.physics;
   const tick = 1 / tickRate;
   const random = import.meta.env.DEV ? window.weatherRandom : undefined;
-  const weather = createWeatherSchedule(settings.environment, tickRate, random);
-  let worldTick = 0;
-  let environment = environmentAt(
-    worldTick,
-    weather,
-    settings.environment,
-    tickRate
+  const environmentSettings = scenario
+    ? { ...settings.environment, initialHour: scenario.hour }
+    : settings.environment;
+  const fixed = scenario?.mode === 'fixed';
+  const weather = createWeatherSchedule(
+    environmentSettings,
+    tickRate,
+    random,
+    scenario?.weatherIndex
   );
+  if (fixed) weather.to = weather.from;
+  let worldTick = 0;
+  function readEnvironment() {
+    // Storm flashes and thunder still follow the simulation tick.
+    const sample = environmentAt(
+      worldTick,
+      weather,
+      environmentSettings,
+      tickRate
+    );
+    if (fixed) sample.hour = environmentSettings.initialHour;
+    return sample;
+  }
+  let environment = readEnvironment();
   let accrued = 0;
   let current = sim.getState();
   let previous = current;
@@ -302,19 +320,16 @@ export async function showFreeDrive(
       accrued += dt;
       while (accrued >= tick) {
         worldTick++;
-        advanceWeather(
-          weather,
-          worldTick,
-          settings.environment,
-          tickRate,
-          random
-        );
-        environment = environmentAt(
-          worldTick,
-          weather,
-          settings.environment,
-          tickRate
-        );
+        if (!fixed) {
+          advanceWeather(
+            weather,
+            worldTick,
+            environmentSettings,
+            tickRate,
+            random
+          );
+        }
+        environment = readEnvironment();
         previous = current;
         const countingDown = race.phase === 'countdown';
         if (!countingDown) {
@@ -524,6 +539,10 @@ export async function showFreeDrive(
     keyboard.setEnabled(true);
     canvas.focus();
   }
-  if (import.meta.env.DEV) window.observeFreeDrive?.(() => sim.getState());
+  if (import.meta.env.DEV)
+    window.observeFreeDrive?.(
+      () => sim.getState(),
+      () => environment
+    );
   engine.runRenderLoop(frame);
 }

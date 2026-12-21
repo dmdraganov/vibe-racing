@@ -8,6 +8,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { SceneDetail } from './detail.ts';
+import { createVehicleMaterials } from './vehicle-materials.ts';
 
 function instantiate(asset: AssetContainer, car: TransformNode, level: number) {
   const root = new TransformNode(`${car.name} LOD${level}`, car.getScene());
@@ -39,6 +40,9 @@ function instantiate(asset: AssetContainer, car: TransformNode, level: number) {
     const meshes = root.getChildMeshes();
     for (const mesh of meshes) {
       mesh.isPickable = false;
+      mesh.receiveShadows =
+        mesh.material?.name === 'body_paint' ||
+        mesh.material?.name === 'Laminated windshield';
       const material = mesh.material;
       if (!(material instanceof PBRMaterial)) continue;
       if (material.name === 'brake_lights') {
@@ -70,7 +74,11 @@ function instantiate(asset: AssetContainer, car: TransformNode, level: number) {
   }
 }
 
-export function createVehicleLoader(scene: Scene, detail?: SceneDetail) {
+export function createVehicleLoader(
+  scene: Scene,
+  detail?: SceneDetail,
+  prepareMaterial = createVehicleMaterials(scene, detail).prepareImported
+) {
   const cache = new Map<string, Promise<AssetContainer | null>>();
   // Headlights and tail lights share the scene clock. Brakes are per driver.
   const lights = new Map<PBRMaterial, Color3>();
@@ -83,7 +91,7 @@ export function createVehicleLoader(scene: Scene, detail?: SceneDetail) {
         );
       }
     });
-  function load(path: string) {
+  function load(path: string, level: number) {
     let pending = cache.get(path);
     if (!pending) {
       pending = LoadAssetContainerAsync(path, scene)
@@ -93,16 +101,17 @@ export function createVehicleLoader(scene: Scene, detail?: SceneDetail) {
             return null;
           }
           scene.onDisposeObservable.addOnce(() => asset.dispose());
-          if (detail)
-            for (const material of asset.materials) {
-              if (
-                material instanceof PBRMaterial &&
-                (material.name === 'headlights' ||
-                  material.name === 'taillights')
-              ) {
-                lights.set(material, material.emissiveColor.clone());
-              }
+          // Prepare once on the cached originals, before cloning any nodes.
+          for (const material of asset.materials) {
+            if (!(material instanceof PBRMaterial)) continue;
+            prepareMaterial(material, level);
+            if (
+              detail &&
+              (material.name === 'headlights' || material.name === 'taillights')
+            ) {
+              lights.set(material, material.emissiveColor.clone());
             }
+          }
           return asset;
         })
         .catch(() => {
@@ -145,7 +154,7 @@ export function createVehicleLoader(scene: Scene, detail?: SceneDetail) {
       requested.add(level);
       pending++;
       const url = path.replace('-lod0.glb', `-lod${level}.glb`);
-      const asset = await load(url);
+      const asset = await load(url, level);
       pending--;
       if (scene.isDisposed || car.isDisposed()) return;
       if (asset) {

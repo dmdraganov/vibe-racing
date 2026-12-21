@@ -15,6 +15,7 @@ import { roadSurface } from './bay-surfaces.ts';
 import { createEnvironment } from './environment.ts';
 import { SceneDetail } from './detail.ts';
 import type { LampPost } from './projected-shadows.ts';
+import { worldMaterial } from './world-materials.ts';
 
 export function createDrivingScene(
   canvas: HTMLCanvasElement,
@@ -36,6 +37,7 @@ export function createDrivingScene(
 
   const staticMeshes = new Map<string, Mesh[]>();
   const posts: LampPost[] = [];
+  const fixtures: Position[] = [];
   function box(
     name: string,
     [x, y, z]: Position,
@@ -48,6 +50,8 @@ export function createDrivingScene(
   ) {
     if (name === 'lamp column' || name === 'street pole')
       posts.push({ x, y: y - height / 2, z, height });
+    if (name === 'lamp strip' || name === 'street LED')
+      fixtures.push([x, y - 0.09, z]);
     const mesh = CreateBox(name, { width, height, depth }, scene);
     mesh.parent = parent ?? null;
     mesh.position.set(x, y, z);
@@ -70,8 +74,11 @@ export function createDrivingScene(
   asphalt.specularPower = 18;
   const paint = material('road marking', '#f3c07d');
   const stripe = material('edge marking', '#b6bccb');
-  const jersey = material('barrier', '#9d9398');
-  const rail = material('barrier rail', '#c9b9af');
+  const jersey = worldMaterial(material('barrier', '#9d9398'), 'concrete');
+  const rail = worldMaterial(
+    material('barrier rail', '#c9b9af', 0.18),
+    'metal'
+  );
   function strip(
     name: string,
     road: Position[],
@@ -234,7 +241,9 @@ export function createDrivingScene(
     paint,
     stripe,
     posts,
-    detail
+    fixtures,
+    detail,
+    world.graph
   );
 
   let loaded = false;

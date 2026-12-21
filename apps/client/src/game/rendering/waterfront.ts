@@ -7,11 +7,13 @@ import type { Position } from '@game/content';
 import type { RoadWorld } from '@game/core';
 import type { PlaceBox } from './bay-environment.ts';
 import type { SceneDetail } from './detail.ts';
+import { worldMaterial } from './world-materials.ts';
 
 const tau = Math.PI * 2;
 const ivory = 0xffebce;
 const iron = 0x293345;
 const vermilion = 0xc84435;
+const glass = 0x405971;
 
 function radial(
   x: number,
@@ -43,7 +45,8 @@ class Batch {
         (color >> 16) / 255,
         ((color >> 8) & 255) / 255,
         (color & 255) / 255,
-        1
+        // The opaque waterfront batch uses the fourth channel as a glass mask.
+        color === glass ? 0 : 1
       );
     }
   }
@@ -218,7 +221,6 @@ function hotel(
 ) {
   const roof = 4 + floors * 3.25;
   const plaster = 0xe7d2ba;
-  const glass = 0x405971;
   const shade = 0x837b81;
   batch.block(0x968b8a, x + 6, 0.012, z, 22, 0.012, 36);
   batch.block(plaster, x + 8, 0, z, 16, roof, 30);
@@ -255,16 +257,7 @@ function hotel(
       batch.block(ivory, x - 1.92, y + 1.03, wing, 0.16, 0.1, 13);
       for (const offset of [-4, 0, 4]) {
         const center = wing + offset;
-        const lit = (floor * 3 + offset + sign + floors) % 7 === 0;
-        batch.block(
-          lit ? 0xf2bc87 : glass,
-          x,
-          y + 0.24,
-          center,
-          0.16,
-          2.33,
-          3.48
-        );
+        batch.block(glass, x, y + 0.24, center, 0.16, 2.33, 3.48);
         batch.block(ivory, x - 0.1, y + 0.24, center, 0.12, 2.33, 0.1);
         batch.block(iron, x - 1.95, y + 0.24, center, 0.1, 0.81, 0.09);
         batch.block(
@@ -408,13 +401,20 @@ export function addWaterfront(
   material: (name: string, color: string, shine?: number) => StandardMaterial,
   detail: SceneDetail
 ) {
-  const stone = material('waterfront masonry', '#ffffff');
-  const foliage = material('palm foliage', '#ffffff');
+  const stone = worldMaterial(
+    material('waterfront masonry', '#ffffff'),
+    'waterfront',
+    detail
+  );
+  const foliage = worldMaterial(material('palm foliage', '#ffffff'), 'foliage');
   foliage.backFaceCulling = false;
   foliage.twoSidedLighting = true;
   const lamp = material('beacon', '#ffcc80');
   lamp.emissiveColor = Color3.FromHexString('#ffb85b');
-  const walk = material('sandstone promenade', '#c4b099');
+  const walk = worldMaterial(
+    material('sandstone promenade', '#c4b099'),
+    'concrete'
+  );
   for (const {
     district,
     position: [x, , z],

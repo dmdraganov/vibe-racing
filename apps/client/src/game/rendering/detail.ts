@@ -1,11 +1,15 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Graphics } from '../../ui/graphics.ts';
+import { BayLighting } from './bay-reflections.ts';
 
 const scale = { low: 0.6, medium: 1, high: 1.5 };
 const trimRange = { low: 45, medium: 85, high: 150 };
 const carThresholds = [16, 42, 95];
 
 export class SceneDetail {
+  readonly lighting = new BayLighting();
+  wetness = 0;
+  carQuality: Graphics['cars'] = 'medium';
   runningLights = 0;
   private readonly palms = new Set<Mesh>();
   private readonly trim = new Set<Mesh>();
@@ -39,6 +43,7 @@ export class SceneDetail {
   }
 
   update({ environment, cars }: Graphics) {
+    this.carQuality = cars;
     this.carScale = scale[cars];
     // Each registered mesh has one distance threshold, so ordering is fixed.
     if (this.environmentScale !== scale[environment]) {

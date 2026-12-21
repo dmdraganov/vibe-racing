@@ -11,6 +11,34 @@ import {
 } from '@game/content';
 import { expect, test } from 'vitest';
 
+test('карты освещения содержат шесть граней на каждом уровне шероховатости', () => {
+  for (const room of ['studio', 'garage', 'bay']) {
+    const file = readFileSync(
+      new URL(
+        `../../apps/client/public/assets/textures/${room}.env`,
+        import.meta.url
+      )
+    );
+    expect(file.toString('hex', 0, 8), room).toBe('86168796f6d69636');
+    const end = file.indexOf(0, 8);
+    const { width, specular } = JSON.parse(file.toString('utf8', 8, end)) as {
+      width: number;
+      specular: { mipmaps: { position: number; length: number }[] };
+    };
+    expect(specular.mipmaps, room).toHaveLength(6 * (Math.log2(width) + 1));
+    let offset = 0;
+    for (const { position, length } of specular.mipmaps) {
+      expect(position, room).toBe(offset);
+      const start = end + 1 + position;
+      expect(file.toString('hex', start, start + 8), room).toBe(
+        '89504e470d0a1a0a'
+      );
+      offset += length;
+    }
+    expect(end + 1 + offset, room).toBe(file.length);
+  }
+});
+
 test('игровые LOD обеих машин совпадают с проверенными GLB', () => {
   for (const id of ['mx5', '370z'] as const) {
     const base = `/assets/vehicles/${id}/${id}`;

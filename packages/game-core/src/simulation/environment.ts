@@ -31,13 +31,14 @@ function holdTicks(
 export function createWeatherSchedule(
   config: EnvironmentSettings,
   tickRate: number,
-  random = Math.random
+  random = Math.random,
+  from = 0
 ): WeatherSchedule {
   return {
     startTick: holdTicks(config, tickRate, random),
     durationTicks: Math.round(config.transitionSeconds * tickRate),
-    from: 0,
-    to: nextWeather(config, 0, random),
+    from,
+    to: nextWeather(config, from, random),
   };
 }
 

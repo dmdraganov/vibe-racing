@@ -7,10 +7,16 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { createProjectedShadows, type LampPost } from './projected-shadows.ts';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { Environment } from '@game/core';
+import type { RoadGraph, Position } from '@game/content';
 import { createRain, type WeatherCar } from '../effects/rain.ts';
-import { addSky, roadLighting } from './bay-surfaces.ts';
+import { addSky, addWater, roadLighting } from './bay-surfaces.ts';
 import { preset, type Graphics } from '../../ui/graphics.ts';
 import type { SceneDetail } from './detail.ts';
+import { lightScene } from './lighting.ts';
+import { trackReflections } from './bay-reflections.ts';
+import { RoadShader } from './road-shader.ts';
+import { createSunShadows } from './sun-shadows.ts';
+import { createLampGlow } from './lamp-glow.ts';
 
 const ranges = { low: 300, medium: 460, high: 600 };
 const shadows = { off: 0, low: 40, medium: 75, high: 145 };
@@ -29,13 +35,21 @@ export function createEnvironment(
   paint: StandardMaterial,
   stripe: StandardMaterial,
   posts: readonly LampPost[],
-  detail: SceneDetail
+  fixtures: readonly Position[],
+  detail: SceneDetail,
+  graph: RoadGraph
 ) {
-  const sky = addSky(scene);
+  lightScene(scene, 'bay');
+  const track = trackReflections(graph, fixtures, detail);
+  const glow = createLampGlow(scene, fixtures);
+  const atmosphere = [addWater(scene), addSky(scene)];
+  let time = 0;
   const rain = createRain(scene);
   const ambient = new HemisphericLight('sky', Vector3.Up(), scene);
   ambient.groundColor.set(0.46, 0.45, 0.54);
+  ambient.specular.set(0, 0, 0);
   const sun = new DirectionalLight('sun', new Vector3(0, -1, 0), scene);
+  const shadowMap = createSunShadows(sun);
   const bearing = Vector3.Zero();
   const headlight = new SpotLight(
     'dipped beams',
@@ -52,10 +66,10 @@ export function createEnvironment(
   asphalt.lightmapTexture = lamps;
   asphalt.emissiveTexture = sheen;
   asphalt.useEmissiveAsIllumination = true;
+  const road = new RoadShader(asphalt);
   const nightLights: [StandardMaterial, Color3][] = [];
   for (const [name, color] of Object.entries({
     'warm LED': '#ffb55d',
-    'office windows': '#b47042',
     'running lights': '#fff2cd',
     'bay circuit lettering': '#999999',
     'reflective amber': '#b36728',
@@ -89,6 +103,7 @@ export function createEnvironment(
   let last: Lighting | undefined;
   let lastDistance: Graphics['distance'] | undefined;
   let lastWetRoad: Graphics['wetRoad'] | undefined;
+  let lastEnvironment: Graphics['environment'] | undefined;
   let lights = 0;
   let shadowStrength = 0;
 
@@ -119,18 +134,25 @@ export function createEnvironment(
     Color3.LerpToRef(zenith, midnight, severity * 0.65, zenith);
     Color3.LerpToRef(zenith, day, lightning * 0.45, zenith);
     Color3.LerpToRef(scene.fogColor, day, lightning * 0.28, scene.fogColor);
-    sky
-      .setColor3('horizon', scene.fogColor)
-      .setColor3('zenith', zenith)
-      .setVector3('sun', bearing)
-      .setFloat('daylight', daylight * (1 - clouds * 0.95))
-      .setFloat('wet', cover);
+    detail.lighting.zenith.copyFrom(zenith);
+    detail.lighting.horizon.copyFrom(scene.fogColor);
+    detail.lighting.night = lights;
+    scene.environmentIntensity =
+      0.54 + daylight * (0.43 - 0.22 * cover) + lightning * 0.43;
+    road.update(scene.fogColor, zenith, wetness, lights, wetRoad);
+    for (const layer of atmosphere)
+      layer
+        .setColor3('horizon', scene.fogColor)
+        .setColor3('zenith', zenith)
+        .setVector3('sun', bearing)
+        .setFloat('daylight', daylight * (1 - clouds * 0.95))
+        .setFloat('wet', cover);
     scene.fogStart = range * (0.21 - downpour * 0.1);
     scene.fogEnd =
       range * (1 - 0.18 * wetness - 0.3 * downpour - 0.08 * severity);
     if (scene.activeCamera) scene.activeCamera.maxZ = range + 40;
     ambient.intensity =
-      0.67 + 0.2 * daylight * (1 - severity) + lightning * 0.42;
+      0.54 + 0.22 * daylight * (1 - severity) + lightning * 0.42;
     ambient.diffuse.set(0.61 + 0.19 * daylight, 0.7 + 0.15 * daylight, 1);
     sun.direction
       .set(-bearing.x, -Math.max(0.055, bearing.y), -bearing.z)
@@ -139,7 +161,7 @@ export function createEnvironment(
     sun.intensity = daylight * (1.16 - 0.58 * wetness) * (1 - 0.8 * clouds);
     for (const [material, color] of nightLights)
       color.scaleToRef(0.18 + 0.82 * lights, material.emissiveColor);
-    lamps.level = lights * (0.24 + 0.17 * wetness);
+    lamps.level = lights * (0.2 + 0.08 * wetness);
     const reflection = wetness * highlights[wetRoad];
     sheen.level = (reflection / highlights.medium) * (0.16 + 0.25 * daylight);
     asphalt.diffuseColor.set(0.77, 0.78, 0.82).scaleInPlace(1 - 0.48 * wetness);
@@ -167,16 +189,26 @@ export function createEnvironment(
       storm !== last.storm ||
       lightning !== last.lightning ||
       graphics.distance !== lastDistance ||
-      graphics.wetRoad !== lastWetRoad
+      graphics.wetRoad !== lastWetRoad ||
+      graphics.environment !== lastEnvironment
     ) {
       updateLight(light, graphics);
+      glow(lights, wetness, graphics.environment !== 'low');
+      lastEnvironment = graphics.environment;
       last = light;
       lastDistance = graphics.distance;
       lastWetRoad = graphics.wetRoad;
     }
     detail.update(graphics);
+    time += dt;
+    road.time = time;
+    for (const layer of atmosphere) layer.setFloat('time', time);
     detail.runningLights = lights;
+    detail.wetness = wetness;
     const player = cars[0];
+    road.player = player;
+    track(player);
+    const mappedRadius = shadowMap(graphics.shadows, player, shadowStrength);
     headlight.intensity = player ? lights * (4.8 + wetness * 2) : 0;
     if (player && headlight.intensity > 0) {
       const dx = Math.sin(player.yaw),
@@ -188,7 +220,13 @@ export function createEnvironment(
       );
       headlight.direction.set(dx, -0.083, dz).normalize();
     }
-    project(sun.direction, shadows[graphics.shadows], shadowStrength, cars);
+    project(
+      sun.direction,
+      shadows[graphics.shadows],
+      shadowStrength,
+      cars,
+      mappedRadius
+    );
     rain(dt, wetness, graphics, cars, downpour, showParticles);
   }
   updateEnvironment(

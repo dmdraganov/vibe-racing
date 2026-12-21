@@ -20,7 +20,10 @@ declare global {
     } & Partial<
       Pick<Environment, 'clouds' | 'downpour' | 'storm' | 'lightning'>
     >;
-    observeFreeDrive?: (read: () => DriveState) => void;
+    observeFreeDrive?: (
+      read: () => DriveState,
+      readEnvironment: () => Environment
+    ) => void;
     observeRaceRoom?: (
       read: () => RoomObservation,
       ping: () => Promise<number>

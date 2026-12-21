@@ -6,6 +6,7 @@ import type { RoadWorld } from '@game/core';
 import type { Finish, PlaceBox } from './bay-environment.ts';
 import { serviceConcrete, surface } from './bay-surfaces.ts';
 import type { SceneDetail } from './detail.ts';
+import { worldMaterial } from './world-materials.ts';
 
 const colors = {
   coast: '#299eaa',
@@ -44,10 +45,17 @@ export function addServices(
 ) {
   const slab = material('service concrete', '#9d9792', 0.06);
   slab.diffuseTexture = serviceConcrete(scene);
-  const metal = material('service steel', '#32384a');
+  const metal = worldMaterial(
+    material('service steel', '#32384a', 0.12),
+    'metal'
+  );
   const paint = material('service paint', '#ffbc49');
-  const glass = material('service windows', '#59758d', 0.3);
-  const rust = material('service cargo', '#994739');
+  const glass = worldMaterial(
+    material('service windows', '#59758d', 0.3),
+    'glass',
+    detail
+  );
+  const rust = worldMaterial(material('service cargo', '#994739'), 'cargo');
   const sign = material('service sign', '#ffffff');
   sign.diffuseTexture = surface(scene, 'wrench', 256, 256, badge);
   sign.emissiveTexture = sign.diffuseTexture;
@@ -88,7 +96,7 @@ export function addServices(
       const flank = 4.5 + side * 12;
       if (district === 'port') {
         for (let row = 0; row < (side < 0 ? 2 : 1); row++) {
-          const wall = row ? glass : rust;
+          const wall = row ? metal : rust;
           part(
             'parts container',
             flank,

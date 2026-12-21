@@ -1,8 +1,11 @@
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
+import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
 import type { Scene } from '@babylonjs/core/scene.js';
+import { skyShader, waterShader } from './bay-atmosphere.ts';
 
 // Bake once per scene; identical grain and clouds for every player.
 function noise(seed: number) {
@@ -62,7 +65,7 @@ export function roadSurface(scene: Scene) {
         const i = (y * 1024 + x) * 4;
         const value =
           base +
-          (random() + random() - 1) * 62 +
+          (random() + random() - 1) * 39 +
           3 * Math.sin(x * 0.09 + Math.sin((y * Math.PI) / 128));
         data.data[i] = value;
         data.data[i + 1] = value + 4;
@@ -88,23 +91,67 @@ export function roadSurface(scene: Scene) {
   return map;
 }
 
+const weatherMaps = new WeakMap<Scene, RawTexture>();
+
+// Periodic value noise. Bake the octaves once, including slopes for the water,
+// so every draw can use filtered lookups even at grazing angles.
 export function waterSurface(scene: Scene) {
-  const map = surface(scene, 'wind ripples', 512, 512, (ctx) => {
-    const random = noise(65);
-    ctx.fillStyle = '#bad6de';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 4200; i++) {
-      ctx.fillStyle = i % 3 ? '#466b8959' : '#fff3cfaa';
-      ctx.fillRect(
-        random() * 512,
-        random() * 512,
-        3 + random() * 34,
-        random() * 3
-      );
+  const cached = weatherMaps.get(scene);
+  if (cached) return cached;
+
+  const size = 256;
+  const random = noise(829);
+  const field = new Float32Array(size * size);
+  let amplitude = 0.48;
+  for (let cells = 5; cells < size; cells *= 2) {
+    const grid = Float32Array.from({ length: cells * cells }, random);
+    for (let y = 0; y < size; y++) {
+      const v = (y * cells) / size;
+      const row = Math.floor(v);
+      const next = ((row + 1) % cells) * cells;
+      const fy = v - row;
+      const ty = fy * fy * (3 - 2 * fy);
+      for (let x = 0; x < size; x++) {
+        const u = (x * cells) / size;
+        const col = Math.floor(u);
+        const right = (col + 1) % cells;
+        const fx = u - col;
+        const tx = fx * fx * (3 - 2 * fx);
+        const a =
+          grid[row * cells + col]! * (1 - tx) + grid[row * cells + right]! * tx;
+        const b = grid[next + col]! * (1 - tx) + grid[next + right]! * tx;
+        const i = y * size + x;
+        field[i] = field[i]! + (a + (b - a) * ty - 0.5) * amplitude;
+      }
     }
-  });
+    amplitude *= 0.6;
+  }
+
+  const pixels = new Uint8ClampedArray(size * size * 4);
+  const at = (x: number, y: number) =>
+    field[(y & (size - 1)) * size + (x & (size - 1))]!;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      pixels[i] = 128 + (at(x + 2, y) - at(x - 2, y)) * 820;
+      pixels[i + 1] = 128 + (at(x, y + 2) - at(x, y - 2)) * 820;
+      pixels[i + 2] = 128 + at(x, y) * 255;
+      pixels[i + 3] = random() < 0.002 ? 80 + random() * 175 : 0;
+    }
+  }
+  const map = RawTexture.CreateRGBATexture(
+    new Uint8Array(pixels.buffer),
+    size,
+    size,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE
+  );
+  map.name = 'bay slopes, cloud density and stars';
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE;
-  map.uScale = map.vScale = 32;
+  map.anisotropicFilteringLevel = 1;
+  weatherMaps.set(scene, map);
   return map;
 }
 
@@ -151,83 +198,43 @@ export function roadLighting(scene: Scene) {
   return { lamps, sheen };
 }
 
+const skyUniforms = [
+  'worldViewProjection',
+  'horizon',
+  'zenith',
+  'sun',
+  'daylight',
+  'wet',
+  'time',
+];
+
 export function addSky(scene: Scene) {
-  const sky = new ShaderMaterial(
-    'sky',
-    scene,
-    {
-      vertexSource: `
-      precision highp float;
-      attribute vec3 position;
-      uniform mat4 worldViewProjection;
-      varying vec3 ray;
-      void main() {
-        ray = position;
-        gl_Position = (worldViewProjection * vec4(position,1.)).xyww;
-      }`,
-      fragmentSource: `
-      precision highp float;
-      varying vec3 ray;
-      uniform vec3 horizon, zenith, sun;
-      uniform float daylight, wet;
-      uniform sampler2D clouds;
-      void main() {
-        vec3 dir = normalize(ray);
-        float h = max(0.,dir.y);
-        float d = length(dir-sun);
-        vec3 sky = mix(horizon, zenith, smoothstep(0.,.68,h));
-        float dusk = 1.-smoothstep(.15,.55,sun.y);
-        sky += daylight * dusk * vec3(.23,.05,.13) * smoothstep(.0,.13,h) * (1.-smoothstep(.13,.5,h));
-        sky += daylight * vec3(.36,.19,.06) * exp(-6.*d);
-        sky = mix(sky, vec3(1.,.98,.83),daylight * (1.-smoothstep(.047,.051,d)));
-        vec2 uv = dir.xz / (h+.08) * vec2(.09,.16);
-        float cloud = texture2D(clouds,uv).r;
-        cloud = cloud*.7 + texture2D(clouds,uv*2.7).g*.3;
-        float cover = smoothstep(.53-.15*wet,.97-.09*wet,cloud) * smoothstep(.02,.18,h);
-        vec3 shade = mix(horizon*vec3(1.,.93,.89), zenith*.72,wet);
-        sky = mix(sky,shade,cover*(.45+.48*wet));
-        gl_FragColor = vec4(sky,1.);
-      }`,
-    },
-    {
-      attributes: ['position'],
-      uniforms: [
-        'worldViewProjection',
-        'horizon',
-        'zenith',
-        'sun',
-        'daylight',
-        'wet',
-      ],
-      samplers: ['clouds'],
-    }
-  );
-  sky.backFaceCulling = false;
-  const clouds = surface(scene, 'cloud cover', 512, 512, (ctx) => {
-    const random = noise(829);
-    ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 580; i++) {
-      const x = random() * 512,
-        y = random() * 512,
-        radius = 8 + random() * 54;
-      const puff = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      puff.addColorStop(0, '#ffffff40');
-      puff.addColorStop(1, '#ffffff00');
-      ctx.fillStyle = puff;
-      for (const dx of [-512, 0, 512])
-        for (const dy of [-512, 0, 512]) {
-          ctx.setTransform(1, 0, 0, 1, dx, dy);
-          ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
-        }
-    }
+  const sky = new ShaderMaterial('sky', scene, skyShader, {
+    attributes: ['position'],
+    uniforms: [...skyUniforms],
+    samplers: ['weatherMap'],
   });
-  clouds.wrapU = clouds.wrapV = Texture.WRAP_ADDRESSMODE;
-  sky.setTexture('clouds', clouds);
+  sky.backFaceCulling = false;
+  sky.setTexture('weatherMap', waterSurface(scene));
   const dome = CreateBox('bay sky', { size: 200 }, scene);
   dome.material = sky;
   dome.infiniteDistance = true;
   dome.isPickable = false;
+  dome.applyFog = false;
   return sky;
+}
+
+export function addWater(scene: Scene) {
+  const water = new ShaderMaterial('bay water', scene, waterShader, {
+    attributes: ['position'],
+    uniforms: [...skyUniforms, 'world', 'cameraPosition'],
+    samplers: ['weatherMap'],
+  });
+  water.setTexture('weatherMap', waterSurface(scene));
+  const bay = CreateGround('bay horizon', { width: 3000, height: 3000 }, scene);
+  bay.position.y = -1.5;
+  bay.material = water;
+  bay.isPickable = false;
+  bay.freezeWorldMatrix();
+  return water;
 }

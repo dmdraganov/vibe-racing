@@ -5,9 +5,9 @@ import type { RoadWorld } from '@game/core';
 
 import type { Scene } from '@babylonjs/core/scene.js';
 import { addStartStraight } from './start-straight.ts';
-import { waterSurface } from './bay-surfaces.ts';
 import { addWaterfront } from './waterfront.ts';
 import type { SceneDetail } from './detail.ts';
+import { worldMaterial } from './world-materials.ts';
 
 export type Finish = (
   name: string,
@@ -32,26 +32,32 @@ export function addBayEnvironment(
   material: Finish,
   detail: SceneDetail
 ) {
-  const water = material('bay water', '#459db2', 0.38);
-  water.diffuseTexture = waterSurface(scene);
-  water.specularColor.set(0.95, 0.51, 0.25);
-  water.specularPower = 42;
-  const quay = material('quay', '#a18787');
-  const foundation = material('city pavement', '#555b6d');
-  const metal = material('gantry steel', '#292e42');
+  const quay = worldMaterial(material('quay', '#b09e8e'), 'concrete');
+  const foundation = worldMaterial(
+    material('city pavement', '#686979'),
+    'concrete'
+  );
+  const metal = worldMaterial(
+    material('gantry steel', '#292e42', 0.13),
+    'metal'
+  );
   const amber = material('reflective amber', '#ffc078');
   const white = material('race white', '#f7e2ca');
-  const window = material('office windows', '#e3b284');
+  const window = worldMaterial(
+    material('crane glass', '#59758d', 0.24),
+    'glass',
+    detail
+  );
   const walls = [
     material('brickwork', '#80575e'),
     material('stucco', '#a098a6'),
     material('blue concrete', '#565977'),
-  ];
+  ].map((wall) => worldMaterial(wall, 'facade', detail));
   const cargo = [
     material('cargo red', '#a45448'),
     material('cargo blue', '#496a91'),
     material('cargo green', '#487474'),
-  ];
+  ].map((container) => worldMaterial(container, 'cargo'));
 
   box('harbor land', [74, -0.5, 17], [810, 0.94, 845], quay);
   box('city blocks', [163, -0.07, 72], [270, 0.09, 280], foundation);
@@ -69,11 +75,6 @@ export function addBayEnvironment(
         walls[(row + block) % walls.length]!
       );
       box('roof', [x, height + 0.3, z], [27, 0.6, 30], metal);
-      for (let floor = 0; floor < floorCount; floor++) {
-        const y = 2.4 + floor * 3.6;
-        box('east windows', [x + 13.02, y, z], [0.09, 0.85, 23], window);
-        box('north windows', [x, y, z + 14.52], [20, 0.85, 0.09], window);
-      }
     }
   }
 
@@ -170,10 +171,12 @@ export function addBayEnvironment(
     }
   }
 
-  const land = material('dry land', '#77716f');
-  const ridge = material('mountain rock', '#706379');
-  const darkRidge = material('mountain shadows', '#524d65');
-  box('bay horizon', [0, -1.65, 0], [3000, 0.3, 3000], water);
+  const land = worldMaterial(material('dry land', '#988967'), 'terrain');
+  const ridge = worldMaterial(material('mountain rock', '#827478'), 'terrain');
+  const darkRidge = worldMaterial(
+    material('mountain shadows', '#524d65'),
+    'terrain'
+  );
   box('eastern mainland', [985, -0.75, 140], [1030, 1.4, 2380], land);
   box('northern mainland', [-200, -0.75, 1010], [1340, 1.4, 980], land);
   box('western headland', [-1290, -0.75, -55], [420, 1.4, 2890], land);

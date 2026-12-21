@@ -1,3 +1,4 @@
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
@@ -7,6 +8,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { playableVehicles, type VehicleId } from '@game/content';
 import { createVehicleLoader } from './vehicle-glb.ts';
+import { createVehicleMaterials } from './vehicle-materials.ts';
 import { cabin, type Coupe, coupes, coupeTrim } from './coupes.ts';
 import type { SceneDetail } from './detail.ts';
 
@@ -36,7 +38,11 @@ export class Surface {
   ) {
     const base = this.positions.length / 3;
     const stride = closed ? columns : columns + 1;
-    const rgb = Color3.FromInts(color >> 16, (color >> 8) & 255, color & 255);
+    const rgb = Color3.FromInts(
+      color >> 16,
+      (color >> 8) & 255,
+      color & 255
+    ).toLinearSpace();
     for (let j = 0; j <= rows; j++) {
       for (let i = 0; i < stride; i++) {
         const u = i / columns;
@@ -113,11 +119,7 @@ export class Surface {
     VertexData.ComputeNormals(this.positions, this.indices, normals);
     data.normals = normals;
     let geometry: Mesh['geometry'] = null;
-    return (
-      parent: TransformNode,
-      name: string,
-      material: StandardMaterial
-    ) => {
+    return (parent: TransformNode, name: string, material: Material) => {
       const mesh = new Mesh(name, scene);
       if (geometry && !geometry.isDisposed()) geometry.applyToMesh(mesh);
       else {
@@ -344,9 +346,9 @@ function contactShadow() {
   const shade = new Surface();
   function patch(x: number, z: number, w: number, d: number, density: number) {
     shade.grid(
-      32,
-      5,
-      0x090b1c,
+      x === 0 ? 24 : 16,
+      6,
+      0x080a12,
       (u, v) => {
         const curve = (a: number) => Math.sign(a) * Math.abs(a) ** 0.55;
         return [
@@ -357,12 +359,16 @@ function contactShadow() {
       },
       true,
       true,
-      (_, v) => density * Math.min(1, (1 - v) * 2.6)
+      (_, v) => {
+        const core = x === 0 ? 0.35 : 0.2;
+        const edge = Math.max(0, (v - core) / (1 - core));
+        return density * (1 - edge * edge * (3 - 2 * edge));
+      }
     );
   }
-  patch(0, 0, 1.1, 2.28, 0.71);
+  patch(0, 0, 1.19, 2.46, 0.78);
   for (const s of [-1, 1]) {
-    for (const z of [-axle, axle]) patch(s * track, z, 0.235, 0.36, 0.92);
+    for (const z of [-axle, axle]) patch(s * track, z, 0.26, 0.39, 0.96);
   }
   return shade;
 }
@@ -430,16 +436,6 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
     material.specularPower = 24;
     return material;
   }
-  const orange = finish('tangerine', '#ec572d', 0.46);
-  const paints = [
-    orange,
-    finish('lagoon', '#36a8cf', 0.46),
-    finish('sunrise', '#f4c24e', 0.46),
-    finish('lime', '#93cb64', 0.46),
-  ];
-  const satin = finish('trim', '#ffffff', 0.085);
-  const matte = finish('wheels', '#ffffff', 0.045);
-  const tinted = finish('tinted glass', '#ffffff', 0.65);
   const shade = finish('contact', '#000000', 0);
   shade.disableLighting = true;
   const bulbs = finish('running lights', '#ffffff', 0);
@@ -451,7 +447,9 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
 
   const models = new Map<Coupe, ReturnType<typeof bakeModel>>();
   const shadow = contactShadow().bake(scene);
-  const load = createVehicleLoader(scene, detail);
+  const materials = createVehicleMaterials(scene, detail);
+  const load = createVehicleLoader(scene, detail, materials.prepareImported);
+  let coupe: ReturnType<typeof materials.coupe> | undefined;
 
   return (
     id: string,
@@ -495,10 +493,11 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
         models.set(vehicleId, model);
       }
       const { body, details, screen, lamps, tail, wheel } = model;
-      body(car, 'body', paints[color] ?? orange);
-      const trim = details(car, 'trim', satin);
+      coupe ??= materials.coupe();
+      body(car, 'body', coupe.paint(color));
+      const trim = details(car, 'trim', coupe.trim);
       detail?.addTrim(trim);
-      screen(car, 'windscreen', tinted);
+      screen(car, 'windscreen', coupe.glass);
       lamps(car, 'lamps', bulbs);
       const wheels: Mesh[] = [];
       movingParts.set(car, {
@@ -509,13 +508,15 @@ export function createCarFactory(scene: Scene, detail?: SceneDetail) {
       });
       // Scale the panels before adding the hubs so longer bodies keep round tyres.
       for (const panel of car.getChildMeshes()) {
+        panel.receiveShadows =
+          panel.name === 'body' || panel.name === 'windscreen';
         panel.scaling.set(widthScale, 1, lengthScale);
       }
       const tyreScale = 1.05;
       for (const s of [-1, 1]) {
         for (const z of [-axle, axle]) {
           const name = `wheel_${z > 0 ? 'f' : 'r'}${s > 0 ? 'r' : 'l'}`;
-          const hub = wheel(car, name, matte);
+          const hub = wheel(car, name, coupe.wheels);
           wheels.push(hub);
           hub.scaling.set(widthScale, tyreScale, tyreScale);
           hub.position.set(

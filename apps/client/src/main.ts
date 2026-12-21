@@ -4,6 +4,7 @@ import { bindPreferences } from './ui/preferences.ts';
 import { bindGarage } from './ui/garage.ts';
 import { refreshLocalProfile, setProfileVehicle } from './ui/profile.ts';
 import { validPlayerName } from '@game/protocol';
+import { parseDriveScenario } from './dev-drive-scenario.ts';
 import './style.css';
 import './menus.css';
 
@@ -18,6 +19,19 @@ const playerName = online.querySelector<HTMLInputElement>('#online-name')!;
 const joinCode = online.querySelector<HTMLInputElement>('#join-code')!;
 const onlineStatus = online.querySelector<HTMLOutputElement>('#online-status')!;
 const buttons = menu.querySelectorAll<HTMLButtonElement>('button');
+const params = import.meta.env.DEV
+  ? new URLSearchParams(location.search)
+  : undefined;
+const requestedScenario = params?.has('drive-time')
+  ? parseDriveScenario(
+      params.get('drive-time'),
+      params.get('drive-weather'),
+      params.get('drive-mode') === 'dynamic'
+    )
+  : undefined;
+const scenario =
+  typeof requestedScenario === 'object' ? requestedScenario : undefined;
+if (typeof requestedScenario === 'string') console.warn(requestedScenario);
 bindPreferences();
 const canvas = menu.querySelector('canvas')!;
 let preview:
@@ -45,7 +59,7 @@ async function updatePreview() {
     canvas.hidden = true;
   }
 }
-void updatePreview();
+if (!scenario) void updatePreview();
 setProfileVehicle(selectedVehicle());
 refreshLocalProfile();
 
@@ -64,10 +78,14 @@ function showOnlineMessage(message = '') {
   onlineStatus.hidden = !message;
 }
 
-connect(status).catch((error) => {
-  console.error(error);
-  status.value = 'Лобби недоступно. Обновите страницу.';
-});
+if (scenario) {
+  status.value = 'Одиночный тест времени и погоды';
+} else {
+  connect(status).catch((error) => {
+    console.error(error);
+    status.value = 'Лобби недоступно. Обновите страницу.';
+  });
+}
 
 async function enterDrive(
   mode: 'practice' | 'time-trial',
@@ -95,7 +113,14 @@ async function enterDrive(
     menu.hidden = true;
     void updatePreview();
     drive.hidden = false;
-    await showFreeDrive(drive, mode, selectedVehicle(), showMenu, audio);
+    await showFreeDrive(
+      drive,
+      mode,
+      selectedVehicle(),
+      showMenu,
+      audio,
+      scenario
+    );
   } catch (error) {
     console.error(error);
     errorMessage.hidden = false;
@@ -164,3 +189,5 @@ online.addEventListener('submit', async (event) => {
     );
   }
 });
+
+if (scenario) void enterDrive('practice', play);

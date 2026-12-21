@@ -8,7 +8,7 @@ import type { WeatherCar } from '../effects/rain.ts';
 export type LampPost = { x: number; y: number; z: number; height: number };
 
 // Project simple footprints onto the road in a single transparent batch.
-// No depth textures or shadow samplers, even at high quality.
+// On high, the local depth map already includes nearby lamp posts.
 export function createProjectedShadows(
   scene: Scene,
   posts: readonly LampPost[]
@@ -48,7 +48,8 @@ export function createProjectedShadows(
     direction: Vector3,
     range: number,
     strength: number,
-    cars: readonly WeatherCar[]
+    cars: readonly WeatherCar[],
+    mappedRadius: number
   ) => {
     const player = cars[0];
     mesh.setEnabled(!!player && range > 0 && strength > 0.01);
@@ -73,7 +74,8 @@ export function createProjectedShadows(
     }
     for (const post of nearby) {
       const { x, y, z, height } = post;
-      if ((x - player.x) ** 2 + (z - player.z) ** 2 > range ** 2) continue;
+      const distance2 = (x - player.x) ** 2 + (z - player.z) ** 2;
+      if (distance2 > range ** 2 || distance2 < mappedRadius ** 2) continue;
       edge(x, y, z, -sz * width, sx * width);
       edge(x + height * sx, y, z + height * sz, sz * width, -sx * width);
     }

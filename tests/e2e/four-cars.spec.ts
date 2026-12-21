@@ -9,6 +9,7 @@ import {
 } from './visual-run.ts';
 import { saveMetrics } from './report.ts';
 import { chooseCar } from './garage.ts';
+import { collectRenderingErrors } from './rendering-errors.ts';
 
 const hardware = !visualOnly || process.env.E2E_BAY_GPU === '1';
 const storm = process.env.E2E_NIGHT_STORM === '1';
@@ -37,6 +38,7 @@ for (const quality of qualities) {
     const third = await context.newPage();
     const view = await context.newPage();
     const players = [page, second, third, view];
+    const errors = players.map(collectRenderingErrors);
     const names = ['Ира', 'Марк', 'Лев', 'Яна'];
     const clientViewport = { width: 480, height: 270 };
     let code = '';
@@ -116,5 +118,6 @@ for (const quality of qualities) {
       ...metrics,
     });
     await attachPair(view, info, `${operation}-${quality}`, rain);
+    expect(errors.flat()).toEqual([]);
   });
 }
